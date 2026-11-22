@@ -1652,17 +1652,18 @@ static qboolean G_RoomForClassChange( gentity_t *ent, class_t class,
 
 /*
 =================
-Cmd_Class_f
+G_TryEvolveClass
+
+Attempt to evolve a live alien client to newClass under standard game rules.
+Returns qtrue on success.
 =================
 */
-void Cmd_Class_f( gentity_t *ent )
+qboolean G_TryEvolveClass( gentity_t *ent, class_t newClass )
 {
-  char      s[ MAX_TOKEN_CHARS ];
   int       clientNum;
   int       i;
   vec3_t    infestOrigin;
-  class_t   currentClass = ent->client->pers.classSelection;
-  class_t   newClass;
+  class_t   currentClass;
   int       entityList[ MAX_GENTITIES ];
   vec3_t    range = { AS_OVER_RT3, AS_OVER_RT3, AS_OVER_RT3 };
   vec3_t    mins, maxs;
@@ -1670,6 +1671,134 @@ void Cmd_Class_f( gentity_t *ent )
   gentity_t *other;
   int       oldBoostTime = -1;
   vec3_t    oldVel;
+  int       cost;
+  qboolean  isBot;
+
+  if( !ent || !ent->client )
+    return qfalse;
+
+  if( ent->client->sess.spectatorState != SPECTATOR_NOT || ent->health <= 0 )
+    return qfalse;
+
+  if( ent->client->pers.teamSelection != TEAM_ALIENS )
+    return qfalse;
+
+  isBot = ( ent->r.svFlags & SVF_BOT ) ? qtrue : qfalse;
+  clientNum = (int)( ent->client - level.clients );
+  currentClass = ent->client->pers.classSelection;
+
+  if( newClass == PCL_NONE )
+  {
+    if( !isBot )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_A_UNKNOWNCLASS );
+    return qfalse;
+  }
+
+  if( currentClass == PCL_NONE )
+    return qfalse;
+
+  //check that we have an overmind
+  if( !G_Overmind( ) )
+  {
+    if( !isBot )
+      G_TriggerMenu( clientNum, MN_A_NOOVMND_EVOLVE );
+    return qfalse;
+  }
+
+  //check there are no humans nearby
+  VectorAdd( ent->client->ps.origin, range, maxs );
+  VectorSubtract( ent->client->ps.origin, range, mins );
+
+  num = trap_EntitiesInBox( mins, maxs, entityList, MAX_GENTITIES );
+  for( i = 0; i < num; i++ )
+  {
+    other = &g_entities[ entityList[ i ] ];
+
+    if( ( other->client && other->client->ps.stats[ STAT_TEAM ] == TEAM_HUMANS ) ||
+        ( other->s.eType == ET_BUILDABLE && other->buildableTeam == TEAM_HUMANS &&
+          other->powered ) )
+    {
+      if( !isBot )
+        G_TriggerMenu( clientNum, MN_A_TOOCLOSE );
+      return qfalse;
+    }
+  }
+
+  //check that we are not wallwalking
+  if( ent->client->ps.eFlags & EF_WALLCLIMB )
+  {
+    if( !isBot )
+      G_TriggerMenu( clientNum, MN_A_EVOLVEWALLWALK );
+    return qfalse;
+  }
+
+  //guard against selling the HBUILD weapons exploit
+  if( ent->client->sess.spectatorState == SPECTATOR_NOT &&
+      ( currentClass == PCL_ALIEN_BUILDER0 ||
+        currentClass == PCL_ALIEN_BUILDER0_UPG ) &&
+      ent->client->ps.stats[ STAT_MISC ] > 0 )
+  {
+    if( !isBot )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_A_EVOLVEBUILDTIMER );
+    return qfalse;
+  }
+
+  cost = BG_ClassCanEvolveFromTo( currentClass, newClass,
+                                  ent->client->pers.credit,
+                                  g_alienStage.integer, 0 );
+
+  if( G_RoomForClassChange( ent, newClass, infestOrigin ) )
+  {
+    if( cost >= 0 )
+    {
+      ent->client->pers.evolveHealthFraction = (float)ent->client->ps.stats[ STAT_HEALTH ] /
+        (float)BG_Class( currentClass )->health;
+
+      if( ent->client->pers.evolveHealthFraction < 0.0f )
+        ent->client->pers.evolveHealthFraction = 0.0f;
+      else if( ent->client->pers.evolveHealthFraction > 1.0f )
+        ent->client->pers.evolveHealthFraction = 1.0f;
+
+      //remove credit
+      G_AddCreditToClient( ent->client, -cost, qtrue );
+      ent->client->pers.classSelection = newClass;
+      ClientUserinfoChanged( clientNum, qfalse );
+      VectorCopy( infestOrigin, ent->s.pos.trBase );
+      VectorCopy( ent->client->ps.velocity, oldVel );
+
+      if( ent->client->ps.stats[ STAT_STATE ] & SS_BOOSTED )
+        oldBoostTime = ent->client->boostedTime;
+
+      ClientSpawn( ent, ent, ent->s.pos.trBase, ent->s.apos.trBase );
+
+      VectorCopy( oldVel, ent->client->ps.velocity );
+      if( oldBoostTime > 0 )
+      {
+        ent->client->boostedTime = oldBoostTime;
+        ent->client->ps.stats[ STAT_STATE ] |= SS_BOOSTED;
+      }
+
+      return qtrue;
+    }
+    else if( !isBot )
+      G_TriggerMenuArgs( clientNum, MN_A_CANTEVOLVE, newClass );
+  }
+  else if( !isBot )
+    G_TriggerMenu( clientNum, MN_A_NOEROOM );
+
+  return qfalse;
+}
+
+/*
+=================
+Cmd_Class_f
+=================
+*/
+void Cmd_Class_f( gentity_t *ent )
+{
+  char      s[ MAX_TOKEN_CHARS ];
+  int       clientNum;
+  class_t   newClass;
 
   clientNum = ent->client - level.clients;
   trap_Argv( 1, s, (int)sizeof( s ) );
@@ -1741,101 +1870,7 @@ void Cmd_Class_f( gentity_t *ent )
 
   if( ent->client->pers.teamSelection == TEAM_ALIENS )
   {
-    if( newClass == PCL_NONE )
-    {
-      G_TriggerMenu( ent->client->ps.clientNum, MN_A_UNKNOWNCLASS );
-      return;
-    }
-
-    //if we are not currently spectating, we are attempting evolution
-    if( ent->client->pers.classSelection != PCL_NONE )
-    {
-      int cost;
-
-      //check that we have an overmind
-      if( !G_Overmind( ) )
-      {
-        G_TriggerMenu( clientNum, MN_A_NOOVMND_EVOLVE );
-        return;
-      }
-
-      //check there are no humans nearby
-      VectorAdd( ent->client->ps.origin, range, maxs );
-      VectorSubtract( ent->client->ps.origin, range, mins );
-
-      num = trap_EntitiesInBox( mins, maxs, entityList, MAX_GENTITIES );
-      for( i = 0; i < num; i++ )
-      {
-        other = &g_entities[ entityList[ i ] ];
-
-        if( ( other->client && other->client->ps.stats[ STAT_TEAM ] == TEAM_HUMANS ) ||
-            ( other->s.eType == ET_BUILDABLE && other->buildableTeam == TEAM_HUMANS &&
-              other->powered ) )
-        {
-          G_TriggerMenu( clientNum, MN_A_TOOCLOSE );
-          return;
-        }
-      }
-
-      //check that we are not wallwalking
-      if( ent->client->ps.eFlags & EF_WALLCLIMB )
-      {
-        G_TriggerMenu( clientNum, MN_A_EVOLVEWALLWALK );
-        return;
-      }
-
-      //guard against selling the HBUILD weapons exploit
-      if( ent->client->sess.spectatorState == SPECTATOR_NOT &&
-          ( currentClass == PCL_ALIEN_BUILDER0 ||
-            currentClass == PCL_ALIEN_BUILDER0_UPG ) &&
-          ent->client->ps.stats[ STAT_MISC ] > 0 )
-      {
-        G_TriggerMenu( ent->client->ps.clientNum, MN_A_EVOLVEBUILDTIMER );
-        return;
-      }
-
-      cost = BG_ClassCanEvolveFromTo( currentClass, newClass,
-                                      ent->client->pers.credit,
-                                      g_alienStage.integer, 0 );
-
-      if( G_RoomForClassChange( ent, newClass, infestOrigin ) )
-      {
-        if( cost >= 0 )
-        {
-
-          ent->client->pers.evolveHealthFraction = (float)ent->client->ps.stats[ STAT_HEALTH ] /
-            (float)BG_Class( currentClass )->health;
-
-          if( ent->client->pers.evolveHealthFraction < 0.0f )
-            ent->client->pers.evolveHealthFraction = 0.0f;
-          else if( ent->client->pers.evolveHealthFraction > 1.0f )
-            ent->client->pers.evolveHealthFraction = 1.0f;
-
-          //remove credit
-          G_AddCreditToClient( ent->client, -cost, qtrue );
-          ent->client->pers.classSelection = newClass;
-          ClientUserinfoChanged( clientNum, qfalse );
-          VectorCopy( infestOrigin, ent->s.pos.trBase );
-          VectorCopy( ent->client->ps.velocity, oldVel );
-
-          if( ent->client->ps.stats[ STAT_STATE ] & SS_BOOSTED )
-            oldBoostTime = ent->client->boostedTime;
-
-          ClientSpawn( ent, ent, ent->s.pos.trBase, ent->s.apos.trBase );
-
-          VectorCopy( oldVel, ent->client->ps.velocity );
-          if( oldBoostTime > 0 )
-          {
-            ent->client->boostedTime = oldBoostTime;
-            ent->client->ps.stats[ STAT_STATE ] |= SS_BOOSTED;
-          }
-        }
-        else
-          G_TriggerMenuArgs( clientNum, MN_A_CANTEVOLVE, newClass );
-      }
-      else
-        G_TriggerMenu( clientNum, MN_A_NOEROOM );
-    }
+    (void)G_TryEvolveClass( ent, newClass );
   }
   else if( ent->client->pers.teamSelection == TEAM_HUMANS )
     G_TriggerMenu( clientNum, MN_H_DEADTOCLASS );
@@ -2067,20 +2102,119 @@ void Cmd_ToggleItem_f( gentity_t *ent )
 
 /*
 =================
-Cmd_Buy_f
+G_TryBuyWeapon
+
+Attempt to purchase a human weapon under standard Armoury and game rules.
+Returns qtrue on success.
 =================
 */
-void Cmd_Buy_f( gentity_t *ent )
+qboolean G_TryBuyWeapon( gentity_t *ent, weapon_t weapon )
 {
-  char s[ MAX_TOKEN_CHARS ];
-  weapon_t  weapon;
-  upgrade_t upgrade;
-  qboolean  energyOnly;
+  qboolean isBot;
 
-  trap_Argv( 1, s, (int)sizeof( s ) );
+  if( !ent || !ent->client || weapon == WP_NONE )
+    return qfalse;
 
-  weapon = BG_WeaponByName( s )->number;
-  upgrade = BG_UpgradeByName( s )->number;
+  isBot = ( ent->r.svFlags & SVF_BOT ) ? qtrue : qfalse;
+
+  if( !G_BuildableRange( ent->client->ps.origin, 100, BA_H_ARMOURY ) )
+  {
+    if( !isBot )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOARMOURYHERE );
+    return qfalse;
+  }
+
+  //already got this?
+  if( BG_InventoryContainsWeapon( weapon, ent->client->ps.stats ) )
+  {
+    if( !isBot )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_H_ITEMHELD );
+    return qfalse;
+  }
+
+  // Only humans can buy stuff
+  if( BG_Weapon( weapon )->team != TEAM_HUMANS )
+  {
+    if( !isBot )
+      trap_SendServerCommand( ent-g_entities, "print \"You can't buy alien items\n\"" );
+    return qfalse;
+  }
+
+  //are we /allowed/ to buy this?
+  if( !BG_Weapon( weapon )->purchasable )
+  {
+    if( !isBot )
+      trap_SendServerCommand( ent-g_entities, "print \"You can't buy this item\n\"" );
+    return qfalse;
+  }
+
+  //are we /allowed/ to buy this?
+  if( !BG_WeaponAllowedInStage( weapon, g_humanStage.integer ) || !BG_WeaponIsAllowed( weapon ) )
+  {
+    if( !isBot )
+      trap_SendServerCommand( ent-g_entities, "print \"You can't buy this item\n\"" );
+    return qfalse;
+  }
+
+  //can afford this?
+  if( BG_Weapon( weapon )->price > (short)ent->client->pers.credit )
+  {
+    if( !isBot )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOFUNDS );
+    return qfalse;
+  }
+
+  //have space to carry this?
+  if( BG_Weapon( weapon )->slots & BG_SlotsForInventory( ent->client->ps.stats ) )
+  {
+    if( !isBot )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOSLOTS );
+    return qfalse;
+  }
+
+  // In some instances, weapons can't be changed
+  if( !BG_PlayerCanChangeWeapon( &ent->client->ps ) )
+    return qfalse;
+
+  ent->client->ps.stats[ STAT_WEAPON ] = weapon;
+  ent->client->ps.ammo = BG_Weapon( weapon )->maxAmmo;
+  ent->client->ps.clips = BG_Weapon( weapon )->maxClips;
+
+  if( BG_Weapon( weapon )->usesEnergy &&
+      BG_InventoryContainsUpgrade( UP_BATTPACK, ent->client->ps.stats ) )
+    ent->client->ps.ammo *= BATTPACK_MODIFIER;
+
+  G_ForceWeaponChange( ent, weapon );
+
+  //set build delay/pounce etc to 0
+  ent->client->ps.stats[ STAT_MISC ] = 0;
+
+  //subtract from funds
+  G_AddCreditToClient( ent->client, -(short)BG_Weapon( weapon )->price, qfalse );
+
+  //update ClientInfo
+  ClientUserinfoChanged( ent->client->ps.clientNum, qfalse );
+  ent->client->pers.infoChangeTime = level.time;
+  return qtrue;
+}
+
+/*
+=================
+G_TryBuyUpgrade
+
+Attempt to purchase a human upgrade or ammo under standard Armoury and game rules.
+Returns qtrue on success.
+=================
+*/
+qboolean G_TryBuyUpgrade( gentity_t *ent, upgrade_t upgrade )
+{
+  qboolean energyOnly;
+  qboolean isBot;
+
+  if( !ent || !ent->client || upgrade == UP_NONE )
+    return qfalse;
+
+  isBot = ( ent->r.svFlags & SVF_BOT ) ? qtrue : qfalse;
 
   // Only give energy from reactors or repeaters
   if( G_BuildableRange( ent->client->ps.origin, 100, BA_H_ARMOURY ) )
@@ -2092,162 +2226,268 @@ void Cmd_Buy_f( gentity_t *ent )
     energyOnly = qtrue;
   else
   {
-    if( upgrade == UP_AMMO &&
-        BG_Weapon( ent->client->ps.weapon )->usesEnergy )
-      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOENERGYAMMOHERE );
-    else
-      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOARMOURYHERE );
-    return;
+    if( !isBot )
+    {
+      if( upgrade == UP_AMMO &&
+          BG_Weapon( ent->client->ps.weapon )->usesEnergy )
+        G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOENERGYAMMOHERE );
+      else
+        G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOARMOURYHERE );
+    }
+    return qfalse;
   }
 
-  if( weapon != WP_NONE )
+  //already got this?
+  if( BG_InventoryContainsUpgrade( upgrade, ent->client->ps.stats ) )
   {
-    //already got this?
-    if( BG_InventoryContainsWeapon( weapon, ent->client->ps.stats ) )
-    {
+    if( !isBot )
       G_TriggerMenu( ent->client->ps.clientNum, MN_H_ITEMHELD );
-      return;
-    }
-
-    // Only humans can buy stuff
-    if( BG_Weapon( weapon )->team != TEAM_HUMANS )
-    {
-      trap_SendServerCommand( ent-g_entities, "print \"You can't buy alien items\n\"" );
-      return;
-    }
-
-    //are we /allowed/ to buy this?
-    if( !BG_Weapon( weapon )->purchasable )
-    {
-      trap_SendServerCommand( ent-g_entities, "print \"You can't buy this item\n\"" );
-      return;
-    }
-
-    //are we /allowed/ to buy this?
-    if( !BG_WeaponAllowedInStage( weapon, g_humanStage.integer ) || !BG_WeaponIsAllowed( weapon ) )
-    {
-      trap_SendServerCommand( ent-g_entities, "print \"You can't buy this item\n\"" );
-      return;
-    }
-
-    //can afford this?
-    if( BG_Weapon( weapon )->price > (short)ent->client->pers.credit )
-    {
-      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOFUNDS );
-      return;
-    }
-
-    //have space to carry this?
-    if( BG_Weapon( weapon )->slots & BG_SlotsForInventory( ent->client->ps.stats ) )
-    {
-      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOSLOTS );
-      return;
-    }
-
-    // In some instances, weapons can't be changed
-    if( !BG_PlayerCanChangeWeapon( &ent->client->ps ) )
-      return;
-
-    ent->client->ps.stats[ STAT_WEAPON ] = weapon;
-    ent->client->ps.ammo = BG_Weapon( weapon )->maxAmmo;
-    ent->client->ps.clips = BG_Weapon( weapon )->maxClips;
-
-    if( BG_Weapon( weapon )->usesEnergy &&
-        BG_InventoryContainsUpgrade( UP_BATTPACK, ent->client->ps.stats ) )
-      ent->client->ps.ammo *= BATTPACK_MODIFIER;
-
-    G_ForceWeaponChange( ent, weapon );
-
-    //set build delay/pounce etc to 0
-    ent->client->ps.stats[ STAT_MISC ] = 0;
-
-    //subtract from funds
-    G_AddCreditToClient( ent->client, -(short)BG_Weapon( weapon )->price, qfalse );
+    return qfalse;
   }
-  else if( upgrade != UP_NONE )
+
+  //can afford this?
+  if( BG_Upgrade( upgrade )->price > (short)ent->client->pers.credit )
   {
-    //already got this?
-    if( BG_InventoryContainsUpgrade( upgrade, ent->client->ps.stats ) )
-    {
-      G_TriggerMenu( ent->client->ps.clientNum, MN_H_ITEMHELD );
-      return;
-    }
-
-    //can afford this?
-    if( BG_Upgrade( upgrade )->price > (short)ent->client->pers.credit )
-    {
+    if( !isBot )
       G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOFUNDS );
-      return;
-    }
-
-    //have space to carry this?
-    if( BG_Upgrade( upgrade )->slots & BG_SlotsForInventory( ent->client->ps.stats ) )
-    {
-      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOSLOTS );
-      return;
-    }
-
-    // Only humans can buy stuff
-    if( BG_Upgrade( upgrade )->team != TEAM_HUMANS )
-    {
-      trap_SendServerCommand( ent-g_entities, "print \"You can't buy alien items\n\"" );
-      return;
-    }
-
-    //are we /allowed/ to buy this?
-    if( !BG_Upgrade( upgrade )->purchasable )
-    {
-      trap_SendServerCommand( ent-g_entities, "print \"You can't buy this item\n\"" );
-      return;
-    }
-
-    //are we /allowed/ to buy this?
-    if( !BG_UpgradeAllowedInStage( upgrade, g_humanStage.integer ) || !BG_UpgradeIsAllowed( upgrade ) )
-    {
-      trap_SendServerCommand( ent-g_entities, "print \"You can't buy this item\n\"" );
-      return;
-    }
-
-    if( upgrade == UP_AMMO )
-      G_GiveClientMaxAmmo( ent, energyOnly );
-    else
-    {
-      if( upgrade == UP_BATTLESUIT )
-      {
-        vec3_t newOrigin;
-
-        if( !G_RoomForClassChange( ent, PCL_HUMAN_BSUIT, newOrigin ) )
-        {
-          G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOROOMBSUITON );
-          return;
-        }
-        VectorCopy( newOrigin, ent->client->ps.origin );
-        ent->client->ps.stats[ STAT_CLASS ] = PCL_HUMAN_BSUIT;
-        ent->client->pers.classSelection = PCL_HUMAN_BSUIT;
-        ent->client->ps.eFlags ^= EF_TELEPORT_BIT;
-      }
-
-      //add to inventory
-      BG_AddUpgradeToInventory( upgrade, ent->client->ps.stats );
-    }
-
-    if( upgrade == UP_BATTPACK )
-      G_GiveClientMaxAmmo( ent, qtrue );
-
-    //subtract from funds
-    G_AddCreditToClient( ent->client, -(short)BG_Upgrade( upgrade )->price, qfalse );
+    return qfalse;
   }
+
+  //have space to carry this?
+  if( BG_Upgrade( upgrade )->slots & BG_SlotsForInventory( ent->client->ps.stats ) )
+  {
+    if( !isBot )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOSLOTS );
+    return qfalse;
+  }
+
+  // Only humans can buy stuff
+  if( BG_Upgrade( upgrade )->team != TEAM_HUMANS )
+  {
+    if( !isBot )
+      trap_SendServerCommand( ent-g_entities, "print \"You can't buy alien items\n\"" );
+    return qfalse;
+  }
+
+  //are we /allowed/ to buy this?
+  if( !BG_Upgrade( upgrade )->purchasable )
+  {
+    if( !isBot )
+      trap_SendServerCommand( ent-g_entities, "print \"You can't buy this item\n\"" );
+    return qfalse;
+  }
+
+  //are we /allowed/ to buy this?
+  if( !BG_UpgradeAllowedInStage( upgrade, g_humanStage.integer ) || !BG_UpgradeIsAllowed( upgrade ) )
+  {
+    if( !isBot )
+      trap_SendServerCommand( ent-g_entities, "print \"You can't buy this item\n\"" );
+    return qfalse;
+  }
+
+  if( upgrade == UP_AMMO )
+    G_GiveClientMaxAmmo( ent, energyOnly );
   else
   {
-    G_TriggerMenu( ent->client->ps.clientNum, MN_H_UNKNOWNITEM );
-    return;
+    if( upgrade == UP_BATTLESUIT )
+    {
+      vec3_t newOrigin;
+
+      if( !G_RoomForClassChange( ent, PCL_HUMAN_BSUIT, newOrigin ) )
+      {
+        if( !isBot )
+          G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOROOMBSUITON );
+        return qfalse;
+      }
+      VectorCopy( newOrigin, ent->client->ps.origin );
+      ent->client->ps.stats[ STAT_CLASS ] = PCL_HUMAN_BSUIT;
+      ent->client->pers.classSelection = PCL_HUMAN_BSUIT;
+      ent->client->ps.eFlags ^= EF_TELEPORT_BIT;
+    }
+
+    //add to inventory
+    BG_AddUpgradeToInventory( upgrade, ent->client->ps.stats );
   }
+
+  if( upgrade == UP_BATTPACK )
+    G_GiveClientMaxAmmo( ent, qtrue );
+
+  //subtract from funds
+  G_AddCreditToClient( ent->client, -(short)BG_Upgrade( upgrade )->price, qfalse );
 
   //update ClientInfo
   ClientUserinfoChanged( ent->client->ps.clientNum, qfalse );
   ent->client->pers.infoChangeTime = level.time;
+  return qtrue;
 }
 
+/*
+=================
+Cmd_Buy_f
+=================
+*/
+void Cmd_Buy_f( gentity_t *ent )
+{
+  char s[ MAX_TOKEN_CHARS ];
+  weapon_t  weapon;
+  upgrade_t upgrade;
+
+  trap_Argv( 1, s, (int)sizeof( s ) );
+
+  weapon = BG_WeaponByName( s )->number;
+  upgrade = BG_UpgradeByName( s )->number;
+
+  if( weapon != WP_NONE )
+  {
+    (void)G_TryBuyWeapon( ent, weapon );
+  }
+  else if( upgrade != UP_NONE )
+  {
+    (void)G_TryBuyUpgrade( ent, upgrade );
+  }
+  else
+  {
+    if( !G_BuildableRange( ent->client->ps.origin, 100, BA_H_ARMOURY ) )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOARMOURYHERE );
+    else
+      G_TriggerMenu( ent->client->ps.clientNum, MN_H_UNKNOWNITEM );
+  }
+}
+
+/*
+=================
+G_TrySellWeapon
+
+Attempt to sell a human weapon at a powered Armoury.
+Returns qtrue if the weapon was sold.
+=================
+*/
+qboolean G_TrySellWeapon( gentity_t *ent, weapon_t weapon )
+{
+  weapon_t selected;
+  qboolean isBot;
+
+  if( !ent || !ent->client || weapon == WP_NONE )
+    return qfalse;
+
+  isBot = ( ent->r.svFlags & SVF_BOT ) ? qtrue : qfalse;
+
+  if( !G_BuildableRange( ent->client->ps.origin, 100, BA_H_ARMOURY ) )
+  {
+    if( !isBot )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOARMOURYHERE );
+    return qfalse;
+  }
+
+  selected = BG_GetPlayerWeapon( &ent->client->ps );
+
+  if( !BG_PlayerCanChangeWeapon( &ent->client->ps ) )
+    return qfalse;
+
+  //are we /allowed/ to sell this?
+  if( !BG_Weapon( weapon )->purchasable )
+  {
+    if( !isBot )
+      trap_SendServerCommand( ent-g_entities, "print \"You can't sell this weapon\n\"" );
+    return qfalse;
+  }
+
+  //remove weapon if carried
+  if( !BG_InventoryContainsWeapon( weapon, ent->client->ps.stats ) )
+    return qfalse;
+
+  //guard against selling the HBUILD weapons exploit
+  if( weapon == WP_HBUILD && ent->client->ps.stats[ STAT_MISC ] > 0 )
+  {
+    if( !isBot )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_H_ARMOURYBUILDTIMER );
+    return qfalse;
+  }
+
+  ent->client->ps.stats[ STAT_WEAPON ] = WP_NONE;
+  // Cancel ghost buildables
+  ent->client->ps.stats[ STAT_BUILDABLE ] = BA_NONE;
+
+  //add to funds
+  G_AddCreditToClient( ent->client, (short)BG_Weapon( weapon )->price, qfalse );
+
+  //if we have this weapon selected, force a new selection
+  if( weapon == selected )
+    G_ForceWeaponChange( ent, WP_BLASTER );
+
+  //update ClientInfo
+  ClientUserinfoChanged( ent->client->ps.clientNum, qfalse );
+  ent->client->pers.infoChangeTime = level.time;
+  return qtrue;
+}
+
+/*
+=================
+G_TrySellUpgrade
+
+Attempt to sell a human upgrade at a powered Armoury.
+Returns qtrue if the upgrade was sold.
+=================
+*/
+qboolean G_TrySellUpgrade( gentity_t *ent, upgrade_t upgrade )
+{
+  qboolean isBot;
+
+  if( !ent || !ent->client || upgrade == UP_NONE )
+    return qfalse;
+
+  isBot = ( ent->r.svFlags & SVF_BOT ) ? qtrue : qfalse;
+
+  if( !G_BuildableRange( ent->client->ps.origin, 100, BA_H_ARMOURY ) )
+  {
+    if( !isBot )
+      G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOARMOURYHERE );
+    return qfalse;
+  }
+
+  //are we /allowed/ to sell this?
+  if( !BG_Upgrade( upgrade )->purchasable )
+  {
+    if( !isBot )
+      trap_SendServerCommand( ent-g_entities, "print \"You can't sell this item\n\"" );
+    return qfalse;
+  }
+
+  //remove upgrade if carried
+  if( !BG_InventoryContainsUpgrade( upgrade, ent->client->ps.stats ) )
+    return qfalse;
+
+  // shouldn't really need to test for this, but just to be safe
+  if( upgrade == UP_BATTLESUIT )
+  {
+    vec3_t newOrigin;
+
+    if( !G_RoomForClassChange( ent, PCL_HUMAN, newOrigin ) )
+    {
+      if( !isBot )
+        G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOROOMBSUITOFF );
+      return qfalse;
+    }
+    VectorCopy( newOrigin, ent->client->ps.origin );
+    ent->client->ps.stats[ STAT_CLASS ] = PCL_HUMAN;
+    ent->client->pers.classSelection = PCL_HUMAN;
+    ent->client->ps.eFlags ^= EF_TELEPORT_BIT;
+  }
+
+  //remove from inventory
+  BG_RemoveUpgradeFromInventory( upgrade, ent->client->ps.stats );
+
+  if( upgrade == UP_BATTPACK )
+    G_GiveClientMaxAmmo( ent, qtrue );
+
+  //add to funds
+  G_AddCreditToClient( ent->client, (short)BG_Upgrade( upgrade )->price, qfalse );
+
+  //update ClientInfo
+  ClientUserinfoChanged( ent->client->ps.clientNum, qfalse );
+  ent->client->pers.infoChangeTime = level.time;
+  return qtrue;
+}
 
 /*
 =================
@@ -2279,121 +2519,27 @@ void Cmd_Sell_f( gentity_t *ent )
 
   if( weapon != WP_NONE )
   {
-    weapon_t selected = BG_GetPlayerWeapon( &ent->client->ps );
-
-    if( !BG_PlayerCanChangeWeapon( &ent->client->ps ) )
-      return;
-
-    //are we /allowed/ to sell this?
-    if( !BG_Weapon( weapon )->purchasable )
-    {
-      trap_SendServerCommand( ent-g_entities, "print \"You can't sell this weapon\n\"" );
-      return;
-    }
-
-    //remove weapon if carried
-    if( BG_InventoryContainsWeapon( weapon, ent->client->ps.stats ) )
-    {
-      //guard against selling the HBUILD weapons exploit
-      if( weapon == WP_HBUILD && ent->client->ps.stats[ STAT_MISC ] > 0 )
-      {
-        G_TriggerMenu( ent->client->ps.clientNum, MN_H_ARMOURYBUILDTIMER );
-        return;
-      }
-
-      ent->client->ps.stats[ STAT_WEAPON ] = WP_NONE;
-      // Cancel ghost buildables
-      ent->client->ps.stats[ STAT_BUILDABLE ] = BA_NONE;
-
-      //add to funds
-      G_AddCreditToClient( ent->client, (short)BG_Weapon( weapon )->price, qfalse );
-    }
-
-    //if we have this weapon selected, force a new selection
-    if( weapon == selected )
-      G_ForceWeaponChange( ent, WP_BLASTER );
+    (void)G_TrySellWeapon( ent, weapon );
   }
   else if( upgrade != UP_NONE )
   {
-    //are we /allowed/ to sell this?
-    if( !BG_Upgrade( upgrade )->purchasable )
-    {
-      trap_SendServerCommand( ent-g_entities, "print \"You can't sell this item\n\"" );
-      return;
-    }
-    //remove upgrade if carried
-    if( BG_InventoryContainsUpgrade( upgrade, ent->client->ps.stats ) )
-    {
-      // shouldn't really need to test for this, but just to be safe
-      if( upgrade == UP_BATTLESUIT )
-      {
-        vec3_t newOrigin;
-
-        if( !G_RoomForClassChange( ent, PCL_HUMAN, newOrigin ) )
-        {
-          G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOROOMBSUITOFF );
-          return;
-        }
-        VectorCopy( newOrigin, ent->client->ps.origin );
-        ent->client->ps.stats[ STAT_CLASS ] = PCL_HUMAN;
-        ent->client->pers.classSelection = PCL_HUMAN;
-        ent->client->ps.eFlags ^= EF_TELEPORT_BIT;
-      }
-
-      //add to inventory
-      BG_RemoveUpgradeFromInventory( upgrade, ent->client->ps.stats );
-
-      if( upgrade == UP_BATTPACK )
-        G_GiveClientMaxAmmo( ent, qtrue );
-
-      //add to funds
-      G_AddCreditToClient( ent->client, (short)BG_Upgrade( upgrade )->price, qfalse );
-    }
+    (void)G_TrySellUpgrade( ent, upgrade );
   }
   else if( !Q_stricmp( s, "upgrades" ) )
   {
     for( i = UP_NONE + 1; i < UP_NUM_UPGRADES; i++ )
     {
-      //remove upgrade if carried
       if( BG_InventoryContainsUpgrade( i, ent->client->ps.stats ) &&
           BG_Upgrade( i )->purchasable )
       {
-
-        // shouldn't really need to test for this, but just to be safe
-        if( i == UP_BATTLESUIT )
-        {
-          vec3_t newOrigin;
-
-          if( !G_RoomForClassChange( ent, PCL_HUMAN, newOrigin ) )
-          {
-            G_TriggerMenu( ent->client->ps.clientNum, MN_H_NOROOMBSUITOFF );
-            continue;
-          }
-          VectorCopy( newOrigin, ent->client->ps.origin );
-          ent->client->ps.stats[ STAT_CLASS ] = PCL_HUMAN;
-          ent->client->pers.classSelection = PCL_HUMAN;
-          ent->client->ps.eFlags ^= EF_TELEPORT_BIT;
-        }
-
-        BG_RemoveUpgradeFromInventory( i, ent->client->ps.stats );
-
-        if( i == UP_BATTPACK )
-          G_GiveClientMaxAmmo( ent, qtrue );
-
-        //add to funds
-        G_AddCreditToClient( ent->client, (short)BG_Upgrade( i )->price, qfalse );
+        (void)G_TrySellUpgrade( ent, i );
       }
     }
   }
   else
   {
     G_TriggerMenu( ent->client->ps.clientNum, MN_H_UNKNOWNITEM );
-    return;
   }
-
-  //update ClientInfo
-  ClientUserinfoChanged( ent->client->ps.clientNum, qfalse );
-  ent->client->pers.infoChangeTime = level.time;
 }
 
 

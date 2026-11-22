@@ -16,10 +16,10 @@
 
 ## Current phase
 
-- Phase: Graphics modernization (Phase M) + Dependency modernization (Phase D) in parallel
+- Phase: Phase D (dependency modernization + header cleanup) and Phase 3 AI Bots complete; next focus: Phase M visual comparison / Phase 4 AI Bots (`Base Construction`) / incremental Rust `nav-core` extraction
 - Overall status: `in_progress`
 - Milestone (M): GL2 renderer enabled and stable; game runs at native resolution on modern GPUs
-- Milestone (D): every vendored C library replaced by a pinned vcpkg port; see "Phase D" in BACKLOG.md
+- Milestone (D): `done` — all vendored C libraries and shadowed `src/SDL2/` + `src/AL/` headers removed; all C dependencies pinned in `vcpkg.json` (`4b77da7fed37817f124936239197833469f1b9a8`); Debug & Release clean (0 warnings) with 11/11 Debug smoke, `dedicated_version` (1/1), and Release runtime checks (3/3) passing
 
 ## Completed (Phase 1 — build bring-up)
 
@@ -58,18 +58,20 @@
 | M11 | Phase M5: Lighting & SSAO Tuning | `done` | SSAO 16-sample Poisson disc, radius control, r_shadowCascadeZFar extended to 4096. |
 | M12 | Implement AI Bots Integration Proof of Concept | `done` | Engine-side client slot reservation, network snapshot exclusion, and game-side AI think loops. Exposed bot settings in the host UI. |
 | M13 | Phase 2 AI Bots: Waypoint Navigation & A* Pathfinding | `done` | Added graph data structures (`g_nav.h`/`g_nav.c`), level auto-generation from spawns/doors, `.wpt` disk serialization, asymmetric A* pathfinding, in-game console commands, and goal-directed bot behavior with combat strafing, objective attack, and anti-stuck detection. 10/10 tests pass. |
+| M14 | Phase 3 AI Bots: Class Selection & Progression | `done` | Fixed bot spawn-queue entry, `PM_DEAD` wait, structure LOS leak, Dretch 25-HP flee threshold, `ps.delta_angles` subtraction (`Bot_SetCmdAngles`), and `NAV_AutoGenerate` door centers + 72-unit buildable offset nodes (`26` waypoints / `19` links on `tremor`); extracted `G_Try*` helpers in `g_cmds.c`; added stage/credit-aware alien evolution, human Armoury shopping, and `server_bot_progression_smoke` CTest. |
 
-## Active tasks (Phase D — dependency modernization)
+## Completed (Phase D — dependency modernization)
 
 | ID | Task | Status | Notes |
 |---|---|---|---|
-| D1 | zlib: vendored 1.2.3 → vcpkg 1.3.1 | `done` | `find_package(ZLIB)` + `ZLIB::ZLIB` on client and dedicated; `src/zlib/`, `QUACK_USE_INTERNAL_ZLIB` and `NO_GZIP` removed; `zlib:x64-windows` added to bootstrap + CI install lines; `zlibd1.dll`/`zlib1.dll` staged via `TARGET_RUNTIME_DLLS` and checked by `smoke-runtime.ps1`. Debug build clean, smoke preset 10/10 on 2026-09-19. Release build not yet verified locally (CI covers it). |
-| D2 | opus + opusfile via vcpkg | `todo` | Network-facing (VoIP). Next in line. |
-| D3 | libjpeg-turbo via vcpkg | `todo` | |
-| D4 | curl via vcpkg + stage `libcurl-4.dll` | `todo` | HTTP autodownload is currently non-functional on Windows because no DLL is staged. |
-| D5 | libogg + libvorbis via vcpkg | `todo` | Only when Vorbis codec is enabled. |
-| D6 | Delete `src/libspeex/`, `src/SDL12/` | `todo` | Dead code, not referenced by CMake. |
-| D7 | `vcpkg.json` manifest with pinned baseline | `todo` | One-hash bump for all C deps. |
+| D1 | zlib: vendored 1.2.3 → vcpkg 1.3.1 | `done` | `find_package(ZLIB)` + `ZLIB::ZLIB` on client and dedicated; `src/zlib/` removed; `zlibd1.dll`/`zlib1.dll` staged and checked by `smoke-runtime.ps1`. Debug & Release verified locally on 2026-11-21. |
+| D2 | opus + opusfile via vcpkg | `done` | `Opus::opus` (1.5.2#1, `opus.dll`) + static `OpusFile::opusfile` (0.12+20221121#1, linking `Ogg::ogg`); removed `OPUS_BUILD` and deleted `src/opus-1.1/`, `src/opusfile-0.5/`. |
+| D3 | libjpeg-turbo via vcpkg | `done` | `JPEG::JPEG` (3.1.3, `jpeg62.dll`) linked into both renderers; removed `QUACK_USE_INTERNAL_JPEG`/`USE_INTERNAL_JPEG` and deleted `src/jpeg-8c/`. |
+| D4 | curl via vcpkg + stage `libcurl` | `done` | `CURL::libcurl` (8.19.0, `libcurl-d.dll`/`libcurl.dll`) linked directly (`QUACK_USE_CURL_DLOPEN` defaulted to `OFF` on Windows); removed `src/libcurl-7.35.0/`. |
+| D5 | libogg + libvorbis via vcpkg | `done` | `Ogg::ogg` (1.3.6#1, `ogg.dll`) + `Vorbis::vorbisfile` (1.3.7#4, wired when `QUACK_USE_CODEC_VORBIS=ON`); deleted `src/libogg-1.3.1/`, `src/libvorbis-1.3.4/`. |
+| D6 | Delete `src/libspeex/`, `src/SDL12/` | `done` | Deleted both dead vendored directories. |
+| D7 | `vcpkg.json` manifest with pinned baseline | `done` | Pinned all 9 C deps to `.tools/vcpkg` HEAD `4b77da7fed37817f124936239197833469f1b9a8`; updated `bootstrap-windows.ps1` + CI for manifest mode; guarded empty `$<TARGET_RUNTIME_DLLS:...>` in `quackulous_copy_runtime_dlls`; fixed `r_width`/`r_height` in `client-module-smoke.ps1`. |
+| D8 | Remove shadowed `src/SDL2/` and `src/AL/` headers | `done` | Deleted `src/SDL2/` and `src/AL/`, removed `QUACK_USE_LOCAL_HEADERS` and dead `#ifdef USE_LOCAL_HEADERS` include branch in `src/client/qal.h`, and added `find_package(OpenAL CONFIG REQUIRED)` in `CMakeLists.txt` so all targets build cleanly against vcpkg SDL2 (`2.32.10`) and OpenAL-Soft (`1.25.1`). Debug & Release 0 warnings; 11/11 Debug smoke, `dedicated_version` (1/1), and Release checks (3/3) pass. |
 
 ## Current blockers
 
@@ -79,4 +81,7 @@
 
 1. **[Phase M] Display and Resolution Hardening**
 - [ ] Visual/Performance comparison with pre/post M8 renderer quality defaults
+2. **[AI Bots / Future Tracks]**
+- [ ] Phase 4 AI Bots: Base Construction & Granger/Builder AI (and Phase 5: Team Strategy & Coordination)
+- [ ] Incremental Rust `nav-core` extraction from `src/game/g_nav.c` (once Rust toolchain is installed)
 

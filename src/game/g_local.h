@@ -454,6 +454,7 @@ struct gclient_s
   int                 pathLength;
   int                 pathIndex;
   int                 lastPathRecalcTime;
+  int                 lastUpgradeCheckTime;
   int                 stuckCount;
   vec3_t              lastOrigin;
 };
@@ -1245,6 +1246,13 @@ void      trap_SendGameStat( const char *data );
 
 void      trap_AddCommand( const char *cmdName );
 void      trap_RemoveCommand( const char *cmdName );
+
+// Shared class/buy/sell rule helpers (used by client commands and bots)
+qboolean  G_TryEvolveClass( gentity_t *ent, class_t newClass );
+qboolean  G_TryBuyWeapon( gentity_t *ent, weapon_t weapon );
+qboolean  G_TryBuyUpgrade( gentity_t *ent, upgrade_t upgrade );
+qboolean  G_TrySellWeapon( gentity_t *ent, weapon_t weapon );
+qboolean  G_TrySellUpgrade( gentity_t *ent, upgrade_t upgrade );
 
 // Bot AI functions
 void      ClientThink_real( gentity_t *ent );

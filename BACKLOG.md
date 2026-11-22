@@ -100,9 +100,9 @@
   - Implement an in-game editor to define, save, and load node networks (waypoints) for each map.
   - Build an A* pathfinding module to calculate shortest paths between waypoints.
   - Implement specific navigation actions: wall-climbing (aliens), jump-pads, ladders, and door triggers.
-- **Phase 3: Class Selection & Progression**
-  - **Humans:** AI for buying armor, upgrades, and weapons based on team stage and personal credits.
-  - **Aliens:** AI for evolving into different classes (e.g. Dretchen, Marauder, Tyrant) based on evolution points.
+- **Phase 3: Class Selection & Progression** (✓ done)
+  - **Humans:** AI for buying armor, upgrades, and weapons based on team stage and personal credits. ✓ done
+  - **Aliens:** AI for evolving into different classes (e.g. Dretchen, Marauder, Tyrant) based on evolution points. ✓ done
 - **Phase 4: Base Construction & Granger/Builder AI**
   - Granger bot logic to place structures (overmind, eggs, acid tubes, barricades) in strategic spots.
   - Construction/Repair bot logic for humans (constructing reactor, armouries, turrets, repeaters).
@@ -116,34 +116,24 @@
 - Prioritize tests that lock observable behavior rather than internal implementation details.
 - Build enough safety rails that an engine or language migration can be done incrementally.
 
-## Dependency modernization backlog (Phase D)
+## Dependency modernization backlog (Phase D — completed)
 
-Vendored C libraries under `src/` are far behind upstream and are outside what
-Dependabot can see. Strategy: switch one library at a time from the in-tree copy
-to the vcpkg port (the `QUACK_USE_INTERNAL_*` switches already exist for this),
-verify the build and smoke tests, then delete the vendored sources. Pin versions
-with a `vcpkg.json` manifest + baseline so all C dependencies bump via one hash.
+Vendored C libraries under `src/` have been migrated to vcpkg ports pinned via a root
+`vcpkg.json` manifest + `builtin-baseline`, and the replaced/dead vendored source trees
+have been deleted.
 
-Inventory as of 2026-09-19 (exposure = does it parse data from servers/players?):
+Completed steps:
 
-| Library | Vendored | Compiled? | Exposure | vcpkg port |
-|---|---|---|---|---|
-| zlib | 1.2.3 (2005) | yes, inflate only | high: unpacks pk3 from autodownload | `zlib` |
-| jpeg | 8c (2011) | yes | medium-high: textures from pk3 | `libjpeg-turbo` |
-| opus | 1.1 (2013) | yes | medium-high: VoIP packets from other players | `opus` |
-| opusfile | 0.5 (2013) | yes | medium: .opus files from pk3 | `opusfile` |
-| libogg | 1.3.1 (2013) | yes (Opus needs it) | medium | `libogg` |
-| libvorbis | 1.3.4 (2014) | no, codec OFF by default | low for now | `libvorbis` |
-| libcurl | 7.35.0 headers only | no, `libcurl-4.dll` dlopen'ed at runtime | n/a, no DLL is staged so download is non-functional | `curl` |
-| libspeex | ? | no, dead code | none | n/a, delete |
-| SDL12 | ? | no, 3 files | none | n/a, delete |
+- D1: zlib via vcpkg (`1.3.1`); `src/qcommon/unzip.c` + `ioapi.c` (minizip) stay in-tree and build against it. ✓ done
+- D2: opus (`1.5.2#1`) + opusfile (`0.12+20221121#1`) via vcpkg. ✓ done
+- D3: libjpeg-turbo (`3.1.3`) via vcpkg (`JPEG::JPEG`). ✓ done
+- D4: curl (`8.19.0`) via vcpkg (`CURL::libcurl` linked directly with `QUACK_USE_CURL_DLOPEN=OFF`, staging `libcurl-d.dll` / `libcurl.dll`). ✓ done
+- D5: libogg (`1.3.6#1`) + libvorbis (`1.3.7#4`) via vcpkg. ✓ done
+- D6: deleted `src/libspeex/`, `src/SDL12/`, and all replaced vendored directories (`src/opus-1.1/`, `src/opusfile-0.5/`, `src/libogg-1.3.1/`, `src/libvorbis-1.3.4/`, `src/jpeg-8c/`, `src/libcurl-7.35.0/`). ✓ done
+- D7: added `vcpkg.json` manifest with `builtin-baseline` pinned to `4b77da7fed37817f124936239197833469f1b9a8`. ✓ done
+- D8: removed shadowed `src/SDL2/` (2.0.3) and `src/AL/` compatibility headers and `QUACK_USE_LOCAL_HEADERS`; wired `find_package(OpenAL CONFIG REQUIRED)` so all targets compile directly against vcpkg SDL2 (`2.32.10`) and OpenAL-Soft (`1.25.1`). ✓ done
 
-Ordered steps:
-
-- D1: zlib via vcpkg; `src/qcommon/unzip.c` + `ioapi.c` (minizip) stay in-tree and build against it. ✓ in progress
-- D2: opus + opusfile via vcpkg (API-stable 1.x, near drop-in).
-- D3: libjpeg-turbo via vcpkg (same API subset as jpeg-8c incl. `jpeg_mem_src`).
-- D4: curl via vcpkg and stage `libcurl-4.dll` next to the client so HTTP autodownload actually works on Windows.
-- D5: libogg + libvorbis via vcpkg when/if the Vorbis codec is enabled.
-- D6: delete `src/libspeex/`, `src/SDL12/`, and each vendored directory as it is replaced.
-- D7: add `vcpkg.json` manifest with a pinned `builtin-baseline`; document the bump procedure and consider a scheduled CI job that opens a PR when the baseline moves.
+Baseline bump procedure:
+1. Advance `.tools/vcpkg` (`git -C .tools/vcpkg pull` or check out the target commit).
+2. Update `builtin-baseline` in `vcpkg.json` to `git -C .tools/vcpkg rev-parse HEAD`.
+3. Rebuild Debug (`scripts/bootstrap-windows.ps1 -Configuration Debug`) and Release (`cmake --build build/windows-msvc --config Release`), then run `ctest --preset windows-msvc-debug-smoke` and the Release runtime checks.

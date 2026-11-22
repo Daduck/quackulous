@@ -427,8 +427,9 @@ void NAV_AutoGenerate( void ) {
     gentity_t *ent = &g_entities[i];
     vec3_t origin, end;
     int flags = WPF_GROUND;
+    qboolean needsBuildableOffset = qfalse;
 
-    if ( !ent->inuse ) {
+    if ( !ent->inuse || !ent->classname ) {
       continue;
     }
 
@@ -437,6 +438,13 @@ void NAV_AutoGenerate( void ) {
       flags |= WPF_HUMAN_BASE;
     } else if ( !Q_stricmp( ent->classname, "team_alien_spawn" ) ) {
       flags |= WPF_ALIEN_BASE;
+    } else if ( !Q_stricmp( ent->classname, "team_human_armoury" ) ||
+                !Q_stricmp( ent->classname, "team_human_reactor" ) ) {
+      flags |= WPF_HUMAN_BASE;
+      needsBuildableOffset = qtrue;
+    } else if ( !Q_stricmp( ent->classname, "team_alien_overmind" ) ) {
+      flags |= WPF_ALIEN_BASE;
+      needsBuildableOffset = qtrue;
     } else if ( !Q_stricmp( ent->classname, "func_door" ) ) {
       flags |= WPF_DOOR;
     } else if ( !Q_stricmp( ent->classname, "misc_teleporter" ) ||
@@ -450,13 +458,60 @@ void NAV_AutoGenerate( void ) {
     if ( VectorCompare( origin, vec3_origin ) ) {
       VectorCopy( ent->s.origin, origin );
     }
+    if ( VectorCompare( origin, vec3_origin ) &&
+         ( !VectorCompare( ent->r.absmin, vec3_origin ) || !VectorCompare( ent->r.absmax, vec3_origin ) ) ) {
+      VectorAdd( ent->r.absmin, ent->r.absmax, origin );
+      VectorScale( origin, 0.5f, origin );
+    }
 
-    // Drop down to floor
-    VectorAdd( origin, down, end );
-    trap_Trace( &tr, origin, mins, maxs, end, ent->s.number, MASK_PLAYERSOLID );
-    if ( !tr.startsolid && !tr.allsolid && tr.fraction < 1.0f ) {
-      VectorCopy( tr.endpos, origin );
-      origin[2] += 4.0f;
+    if ( needsBuildableOffset ) {
+      vec3_t dirs[5];
+      vec3_t forward;
+      int numDirs = 0;
+      int d;
+      qboolean foundOffset = qfalse;
+
+      AngleVectors( ent->s.angles, forward, NULL, NULL );
+      forward[2] = 0.0f;
+      if ( VectorLength( forward ) > 0.01f ) {
+        VectorNormalize( forward );
+        VectorCopy( forward, dirs[numDirs] );
+        numDirs++;
+      }
+      VectorSet( dirs[numDirs], 1.0f, 0.0f, 0.0f );
+      numDirs++;
+      VectorSet( dirs[numDirs], -1.0f, 0.0f, 0.0f );
+      numDirs++;
+      VectorSet( dirs[numDirs], 0.0f, 1.0f, 0.0f );
+      numDirs++;
+      VectorSet( dirs[numDirs], 0.0f, -1.0f, 0.0f );
+      numDirs++;
+
+      for ( d = 0; d < numDirs; d++ ) {
+        vec3_t cand;
+        VectorMA( origin, 72.0f, dirs[d], cand );
+        cand[2] += 16.0f;
+        VectorAdd( cand, down, end );
+        trap_Trace( &tr, cand, mins, maxs, end, ENTITYNUM_NONE, MASK_PLAYERSOLID );
+        if ( !tr.startsolid && !tr.allsolid && tr.fraction < 1.0f ) {
+          VectorCopy( tr.endpos, origin );
+          origin[2] += 4.0f;
+          foundOffset = qtrue;
+          break;
+        }
+      }
+
+      if ( !foundOffset ) {
+        continue;
+      }
+    } else {
+      // Drop down to floor
+      VectorAdd( origin, down, end );
+      trap_Trace( &tr, origin, mins, maxs, end, ent->s.number, MASK_PLAYERSOLID );
+      if ( !tr.startsolid && !tr.allsolid && tr.fraction < 1.0f ) {
+        VectorCopy( tr.endpos, origin );
+        origin[2] += 4.0f;
+      }
     }
 
     // Avoid duplicate close nodes

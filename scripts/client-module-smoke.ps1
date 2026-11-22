@@ -53,17 +53,18 @@ $clientArgs = @(
   "+set", "vm_cgame", "0",
   "+set", "vm_game", "0",
   "+set", "r_fullscreen", "$Fullscreen",
-  "+set", "s_initsound", $soundInit,
-  "+map", $Map
+  "+set", "r_width", "$CustomWidth",
+  "+set", "r_height", "$CustomHeight",
+  "+set", "s_initsound", $soundInit
 )
 
 if (($CustomWidth -gt 0) -and ($CustomHeight -gt 0)) {
   $clientArgs += @(
-    "+set", "r_mode", "-1",
-    "+set", "r_customwidth", "$CustomWidth",
-    "+set", "r_customheight", "$CustomHeight"
+    "+set", "r_mode", "-1"
   )
 }
+
+$clientArgs += @("+map", $Map)
 
 $requiredPatterns = switch ($Module) {
   "renderer" {

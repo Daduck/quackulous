@@ -8,26 +8,10 @@ function(quackulous_collect_sources)
   file(GLOB game_dll CONFIGURE_DEPENDS "src/game/g_*.c")
   file(GLOB cgame_core CONFIGURE_DEPENDS "src/cgame/*.c")
   file(GLOB ui_core CONFIGURE_DEPENDS "src/ui/*.c")
-  file(GLOB jpeg_sources CONFIGURE_DEPENDS "src/jpeg-8c/*.c")
-  file(GLOB ogg_sources CONFIGURE_DEPENDS "src/libogg-1.3.1/src/*.c")
-  file(GLOB vorbis_sources CONFIGURE_DEPENDS "src/libvorbis-1.3.4/lib/*.c")
-  file(GLOB opus_sources CONFIGURE_DEPENDS
-    "src/opus-1.1/src/*.c"
-    "src/opus-1.1/celt/*.c"
-    "src/opus-1.1/silk/*.c"
-    "src/opus-1.1/silk/float/*.c"
-  )
-  file(GLOB opusfile_sources CONFIGURE_DEPENDS "src/opusfile-0.5/src/*.c")
   file(GLOB renderer_gl2_glsl CONFIGURE_DEPENDS "src/renderergl2/glsl/*.glsl")
 
   list(REMOVE_ITEM client_core
     "${CMAKE_CURRENT_SOURCE_DIR}/src/client/libmumblelink.c"
-  )
-  list(REMOVE_ITEM vorbis_sources
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/libvorbis-1.3.4/lib/vorbisenc.c"
-  )
-  list(REMOVE_ITEM opus_sources
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/opus-1.1/celt/opus_custom_demo.c"
   )
 
   set(qcommon_engine
@@ -150,33 +134,11 @@ function(quackulous_collect_sources)
     src/qcommon/q_shared.c
   )
 
-  set(client_ogg_sources)
-  if(QUACK_USE_CODEC_OPUS OR QUACK_USE_CODEC_VORBIS)
-    set(client_ogg_sources ${ogg_sources})
-  endif()
-
-  set(client_opus_sources)
-  set(client_opusfile_sources)
-  if(QUACK_USE_CODEC_OPUS)
-    set(client_opus_sources ${opus_sources})
-    set(client_opusfile_sources ${opusfile_sources})
-  endif()
-
-  set(client_vorbis_sources)
-  if(QUACK_USE_CODEC_VORBIS)
-    set(client_vorbis_sources ${vorbis_sources})
-  endif()
-
   set(QUACK_CLIENT_SOURCES "${client_sources}" PARENT_SCOPE)
-  set(QUACK_CLIENT_OGG_SOURCES "${client_ogg_sources}" PARENT_SCOPE)
-  set(QUACK_CLIENT_OPUS_SOURCES "${client_opus_sources}" PARENT_SCOPE)
-  set(QUACK_CLIENT_OPUSFILE_SOURCES "${client_opusfile_sources}" PARENT_SCOPE)
-  set(QUACK_CLIENT_VORBIS_SOURCES "${client_vorbis_sources}" PARENT_SCOPE)
   set(QUACK_DEDICATED_SOURCES "${dedicated_sources}" PARENT_SCOPE)
   set(QUACK_RENDERER_GL1_SOURCES "${renderer_gl1_sources}" PARENT_SCOPE)
   set(QUACK_RENDERER_GL2_SOURCES "${renderer_gl2_sources}" PARENT_SCOPE)
   set(QUACK_RENDERER_GL2_SHADER_INPUTS "${renderer_gl2_glsl}" PARENT_SCOPE)
-  set(QUACK_RENDERER_JPEG_SOURCES "${jpeg_sources}" PARENT_SCOPE)
   set(QUACK_CGAME_SOURCES "${cgame_sources}" PARENT_SCOPE)
   set(QUACK_GAME_DLL_SOURCES "${game_dll_sources}" PARENT_SCOPE)
   set(QUACK_UI_SOURCES "${ui_sources}" PARENT_SCOPE)

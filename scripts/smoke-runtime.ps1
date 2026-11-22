@@ -12,6 +12,10 @@ $ErrorActionPreference = "Stop"
 $requiredFiles = @(
   (Join-Path $RuntimeRoot "tremulous.$Arch.exe"),
   (Join-Path $RuntimeRoot "renderer_opengl1_${Arch}.dll"),
+  (Join-Path $RuntimeRoot "OpenAL32.dll"),
+  (Join-Path $RuntimeRoot "opus.dll"),
+  (Join-Path $RuntimeRoot "ogg.dll"),
+  (Join-Path $RuntimeRoot "jpeg62.dll"),
   (Join-Path $RuntimeRoot "base\cgame$Arch.dll"),
   (Join-Path $RuntimeRoot "base\game$Arch.dll"),
   (Join-Path $RuntimeRoot "base\ui$Arch.dll"),
@@ -30,11 +34,18 @@ if ($RequireOpenGL2 -eq "1") {
 
 $missing = @($requiredFiles | Where-Object { -not (Test-Path $_) })
 
-# zlib comes from vcpkg (dynamic triplet) and is staged via TARGET_RUNTIME_DLLS.
-# The DLL name depends on the configuration: zlibd1.dll (Debug) or zlib1.dll (Release).
-$zlibCandidates = @("zlibd1.dll", "zlib1.dll") | ForEach-Object { Join-Path $RuntimeRoot $_ }
-if (-not ($zlibCandidates | Where-Object { Test-Path $_ })) {
-  $missing += ($zlibCandidates -join " or ")
+# Dynamic vcpkg dependencies are staged via TARGET_RUNTIME_DLLS; some DLL names differ between Debug and Release.
+$configDependentDllGroups = @(
+  @("SDL2d.dll", "SDL2.dll"),
+  @("zlibd1.dll", "zlib1.dll"),
+  @("libcurl-d.dll", "libcurl.dll")
+)
+
+foreach ($group in $configDependentDllGroups) {
+  $candidates = @($group | ForEach-Object { Join-Path $RuntimeRoot $_ })
+  if (-not ($candidates | Where-Object { Test-Path $_ })) {
+    $missing += ($candidates -join " or ")
+  }
 }
 if ($missing.Count -gt 0) {
   Write-Error ("Missing runtime artifacts:`n" + ($missing -join "`n"))

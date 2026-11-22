@@ -16,9 +16,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap-windows.ps1 -Config
 ```
 
 The bootstrap script:
-1. Validates VS 2022 is installed with the required MSVC components
-2. Bootstraps vcpkg at `.tools/vcpkg/` and installs `sdl2:x64-windows`
-3. Configures CMake with the `windows-msvc-debug` preset
+1. Validates VS 2022 or VS 2026 is installed with the required MSVC components
+2. Bootstraps vcpkg at `.tools/vcpkg/`
+3. Configures CMake with the detected generator and `vcpkg.json` manifest mode (`x64-windows` installs `curl`, `libjpeg-turbo`, `libogg`, `libvorbis`, `openal-soft`, `opus`, `opusfile`, `sdl2`, `zlib`)
 4. Builds all targets
 
 **CMake presets** (see `CMakePresets.json`):
@@ -77,11 +77,12 @@ Relevant VS Code files: `.vscode/tasks.json`, `.vscode/launch.json`, `.vscode/se
 | `quackulous-client` | `tremulous.x86_64.exe` |
 | `quackulous-dedicated` | `tremded.x86_64.exe` |
 | `quackulous-renderer-opengl1` | `renderer_opengl1_x86_64.dll` |
+| `quackulous-renderer-opengl2` | `renderer_opengl2_x86_64.dll` |
 | `quackulous-cgame` | `cgamex86_64.dll` |
 | `quackulous-game` | `gamex86_64.dll` |
 | `quackulous-ui` | `uix86_64.dll` |
 
-OpenGL2 renderer (`QUACK_BUILD_RENDERER_OPENGL2`) is OFF by default — not yet stable.
+OpenGL2 renderer (`QUACK_BUILD_RENDERER_OPENGL2`) is ON by default in `CMakeLists.txt` (kept OFF in `CMakePresets.json` / CI headless checks).
 
 ---
 
@@ -97,13 +98,11 @@ src/
   ui/            UI system DLL
   renderercommon/ renderer abstraction layer
   renderergl1/   OpenGL 1 renderer (active)
-  renderergl2/   OpenGL 2 renderer (in progress, disabled)
+  renderergl2/   OpenGL 2 renderer (OpenGL 3.3 core, active)
   botlib/        bot AI library
   sys/           platform code (Windows RC files, etc.)
   sdl/           SDL input/event handling
-  AL/            OpenAL headers
-  (vendored: libjpeg, libogg, libvorbis, opus, opusfile, libcurl headers, libspeex)
-  (via vcpkg: SDL2, OpenAL-Soft, zlib)
+  (via vcpkg.json manifest: curl, libjpeg-turbo, libogg, libvorbis, openal-soft, opus, opusfile, sdl2, zlib)
 ```
 
 ---
@@ -125,11 +124,7 @@ src/
   `LEARNINGS.md`.
 - Legacy `Makefile` and `misc/msvc/tremulous.vcproj` are reference artifacts — do not
   modify or delete them.
-- SDL2, OpenAL-Soft and zlib come from vcpkg. The remaining C libraries (jpeg, ogg,
-  vorbis, opus, opusfile) are still vendored under `src/` and built inline by CMake;
-  they are being moved to vcpkg one at a time (see "Phase D" in `BACKLOG.md`). When you
-  add a vcpkg package, add it to the install line in BOTH `scripts/bootstrap-windows.ps1`
-  and `.github/workflows/windows-msvc.yml`.
+- External C dependencies (`curl`, `libjpeg-turbo`, `libogg`, `libvorbis`, `openal-soft`, `opus`, `opusfile`, `sdl2`, `zlib`) are managed via root `vcpkg.json` manifest mode with a pinned `builtin-baseline`. Do not run classic `vcpkg install <pkg>` commands or add unpinned packages.
 - Rust, C#, browser/WASM, and Cloudflare Workers are future tracks — do not start those
   during Phase 1.
 

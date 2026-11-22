@@ -27,35 +27,14 @@ option(QUACK_USE_RENDERER_DLOPEN "Load renderers as DLLs." ON)
 option(QUACK_USE_OPENAL "Enable OpenAL sound support." ON)
 option(QUACK_USE_OPENAL_DLOPEN "Load OpenAL dynamically at runtime." ON)
 option(QUACK_USE_CURL "Enable libcurl download support." ON)
-option(QUACK_USE_CURL_DLOPEN "Load libcurl dynamically at runtime." ON)
+option(QUACK_USE_CURL_DLOPEN "Load libcurl dynamically at runtime." OFF)
 option(QUACK_USE_CODEC_OPUS "Enable Opus codec support." ON)
 option(QUACK_USE_CODEC_VORBIS "Enable Vorbis codec support." OFF)
 option(QUACK_USE_VOIP "Enable VoIP support." ON)
 option(QUACK_USE_MUMBLE "Enable Mumble link support." ON)
-option(QUACK_USE_INTERNAL_JPEG "Use the vendored JPEG sources." ON)
-option(QUACK_USE_INTERNAL_OGG "Use the vendored Ogg sources." ON)
-option(QUACK_USE_INTERNAL_VORBIS "Use the vendored Vorbis sources." ON)
-option(QUACK_USE_INTERNAL_OPUS "Use the vendored Opus sources." ON)
-option(QUACK_USE_LOCAL_HEADERS "Use in-tree headers for SDL/OpenAL/cURL compatibility." OFF)
 
 if(NOT QUACK_USE_RENDERER_DLOPEN)
   message(FATAL_ERROR "The initial MSVC bring-up currently requires QUACK_USE_RENDERER_DLOPEN=ON.")
-endif()
-
-if(NOT QUACK_USE_INTERNAL_JPEG)
-  message(FATAL_ERROR "The initial MSVC bring-up currently requires QUACK_USE_INTERNAL_JPEG=ON.")
-endif()
-
-if(QUACK_USE_CODEC_OPUS AND NOT QUACK_USE_INTERNAL_OPUS)
-  message(FATAL_ERROR "The initial MSVC bring-up currently requires QUACK_USE_INTERNAL_OPUS=ON when Opus is enabled.")
-endif()
-
-if(QUACK_USE_CODEC_VORBIS AND NOT QUACK_USE_INTERNAL_VORBIS)
-  message(FATAL_ERROR "The initial MSVC bring-up currently requires QUACK_USE_INTERNAL_VORBIS=ON when Vorbis is enabled.")
-endif()
-
-if((QUACK_USE_CODEC_OPUS OR QUACK_USE_CODEC_VORBIS) AND NOT QUACK_USE_INTERNAL_OGG)
-  message(FATAL_ERROR "The initial MSVC bring-up currently requires QUACK_USE_INTERNAL_OGG=ON when Ogg-backed codecs are enabled.")
 endif()
 
 set(QUACK_ARCH_STRING "x86_64")
@@ -64,6 +43,22 @@ set(QUACK_BASEGAME "base")
 
 find_package(SDL2 CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
+find_package(JPEG REQUIRED)
+if(QUACK_USE_OPENAL)
+  find_package(OpenAL CONFIG REQUIRED)
+endif()
+if(QUACK_USE_VOIP OR QUACK_USE_CODEC_OPUS)
+  find_package(Opus CONFIG REQUIRED)
+endif()
+if(QUACK_USE_CODEC_OPUS)
+  find_package(OpusFile CONFIG REQUIRED)
+endif()
+if(QUACK_USE_CODEC_VORBIS)
+  find_package(Vorbis CONFIG REQUIRED)
+endif()
+if(QUACK_USE_CURL)
+  find_package(CURL REQUIRED)
+endif()
 
 include(CTest)
 include(cmake/QuackulousSources.cmake)
@@ -98,8 +93,6 @@ quackulous_generate_glsl_fallback(QUACK_RENDERER_GL2_SHADER_SOURCES ${QUACK_REND
 
 set(QUACK_COMMON_INCLUDE_DIRS
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/SDL2/include"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/AL"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/client"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/server"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/qcommon"
@@ -112,16 +105,6 @@ set(QUACK_COMMON_INCLUDE_DIRS
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cgame"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/ui"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/null"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/jpeg-8c"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/libcurl-7.35.0"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/libogg-1.3.1/include"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/libvorbis-1.3.4/include"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/opus-1.1/include"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/opus-1.1/celt"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/libvorbis-1.3.4/lib"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/opus-1.1/silk"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/opus-1.1/silk/float"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/opusfile-0.5/include"
 )
 
 list(REMOVE_DUPLICATES QUACK_COMMON_INCLUDE_DIRS)
@@ -134,14 +117,6 @@ set(QUACK_COMMON_DEFINES
   _CRT_NONSTDC_NO_DEPRECATE
   _CRT_SECURE_NO_WARNINGS
 )
-
-if(QUACK_USE_LOCAL_HEADERS)
-  list(APPEND QUACK_COMMON_DEFINES USE_LOCAL_HEADERS)
-endif()
-
-if(QUACK_USE_INTERNAL_JPEG)
-  list(APPEND QUACK_COMMON_DEFINES USE_INTERNAL_JPEG)
-endif()
 
 if(QUACK_USE_RENDERER_DLOPEN)
   list(APPEND QUACK_COMMON_DEFINES USE_RENDERER_DLOPEN)
@@ -186,9 +161,7 @@ endfunction()
 
 function(quackulous_copy_runtime_dlls target)
   add_custom_command(TARGET "${target}" POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-      $<TARGET_RUNTIME_DLLS:${target}>
-      $<TARGET_FILE_DIR:${target}>
+    COMMAND "$<$<BOOL:$<TARGET_RUNTIME_DLLS:${target}>>:${CMAKE_COMMAND};-E;copy_if_different;$<TARGET_RUNTIME_DLLS:${target}>;$<TARGET_FILE_DIR:${target}>>"
     COMMAND_EXPAND_LISTS
     VERBATIM
   )
@@ -197,10 +170,6 @@ endfunction()
 if(QUACK_BUILD_CLIENT)
   add_executable(quackulous-client WIN32
     ${QUACK_CLIENT_SOURCES}
-    ${QUACK_CLIENT_OGG_SOURCES}
-    ${QUACK_CLIENT_OPUS_SOURCES}
-    ${QUACK_CLIENT_OPUSFILE_SOURCES}
-    ${QUACK_CLIENT_VORBIS_SOURCES}
     "${CMAKE_CURRENT_SOURCE_DIR}/src/sys/win_resource.rc"
   )
   quackulous_target_defaults(quackulous-client)
@@ -218,28 +187,37 @@ if(QUACK_BUILD_CLIENT)
     target_compile_definitions(quackulous-client PRIVATE USE_OPENAL)
     if(QUACK_USE_OPENAL_DLOPEN)
       target_compile_definitions(quackulous-client PRIVATE USE_OPENAL_DLOPEN)
+      target_include_directories(quackulous-client PRIVATE
+        $<TARGET_PROPERTY:OpenAL::OpenAL,INTERFACE_INCLUDE_DIRECTORIES>
+      )
+    else()
+      target_link_libraries(quackulous-client PRIVATE OpenAL::OpenAL)
     endif()
   endif()
   if(QUACK_USE_CURL)
     target_compile_definitions(quackulous-client PRIVATE USE_CURL)
     if(QUACK_USE_CURL_DLOPEN)
       target_compile_definitions(quackulous-client PRIVATE USE_CURL_DLOPEN)
+      target_include_directories(quackulous-client PRIVATE
+        $<TARGET_PROPERTY:CURL::libcurl,INTERFACE_INCLUDE_DIRECTORIES>
+      )
+    else()
+      target_link_libraries(quackulous-client PRIVATE CURL::libcurl)
     endif()
   endif()
   if(QUACK_USE_VOIP)
     target_compile_definitions(quackulous-client PRIVATE USE_VOIP)
   endif()
+  if(QUACK_USE_VOIP OR QUACK_USE_CODEC_OPUS)
+    target_link_libraries(quackulous-client PRIVATE Opus::opus)
+  endif()
   if(QUACK_USE_CODEC_OPUS)
-    target_compile_definitions(quackulous-client PRIVATE
-      USE_CODEC_OPUS
-      OPUS_BUILD
-      HAVE_LRINTF
-      FLOATING_POINT
-      USE_ALLOCA
-    )
+    target_compile_definitions(quackulous-client PRIVATE USE_CODEC_OPUS)
+    target_link_libraries(quackulous-client PRIVATE OpusFile::opusfile)
   endif()
   if(QUACK_USE_CODEC_VORBIS)
     target_compile_definitions(quackulous-client PRIVATE USE_CODEC_VORBIS)
+    target_link_libraries(quackulous-client PRIVATE Vorbis::vorbisfile)
   endif()
   if(QUACK_USE_MUMBLE)
     target_compile_definitions(quackulous-client PRIVATE USE_MUMBLE)
@@ -295,11 +273,11 @@ endif()
 if(QUACK_BUILD_CLIENT)
   add_library(quackulous-renderer-opengl1 SHARED
     ${QUACK_RENDERER_GL1_SOURCES}
-    ${QUACK_RENDERER_JPEG_SOURCES}
   )
   quackulous_target_defaults(quackulous-renderer-opengl1)
   target_link_libraries(quackulous-renderer-opengl1 PRIVATE
     SDL2::SDL2
+    JPEG::JPEG
     gdi32
     ole32
     opengl32
@@ -311,13 +289,13 @@ if(QUACK_BUILD_CLIENT)
     OUTPUT_NAME "renderer_opengl1_${QUACK_ARCH_STRING}"
     RUNTIME_OUTPUT_DIRECTORY "${QUACK_RUNTIME_ROOT}/$<CONFIG>"
   )
+  quackulous_copy_runtime_dlls(quackulous-renderer-opengl1)
 endif()
 
 if(QUACK_BUILD_CLIENT AND QUACK_BUILD_RENDERER_OPENGL2)
   add_library(quackulous-renderer-opengl2 SHARED
     ${QUACK_RENDERER_GL2_SOURCES}
     ${QUACK_RENDERER_GL2_SHADER_SOURCES}
-    ${QUACK_RENDERER_JPEG_SOURCES}
   )
   quackulous_target_defaults(quackulous-renderer-opengl2)
   target_include_directories(quackulous-renderer-opengl2 PRIVATE
@@ -325,6 +303,7 @@ if(QUACK_BUILD_CLIENT AND QUACK_BUILD_RENDERER_OPENGL2)
   )
   target_link_libraries(quackulous-renderer-opengl2 PRIVATE
     SDL2::SDL2
+    JPEG::JPEG
     gdi32
     ole32
     opengl32
@@ -337,6 +316,7 @@ if(QUACK_BUILD_CLIENT AND QUACK_BUILD_RENDERER_OPENGL2)
     OUTPUT_NAME "renderer_opengl2_${QUACK_ARCH_STRING}"
     RUNTIME_OUTPUT_DIRECTORY "${QUACK_RUNTIME_ROOT}/$<CONFIG>"
   )
+  quackulous_copy_runtime_dlls(quackulous-renderer-opengl2)
 endif()
 
 if(QUACK_BUILD_GAME_DLLS)
@@ -490,6 +470,18 @@ if(QUACK_BUILD_SERVER AND BUILD_TESTING)
     COMMAND "$<TARGET_FILE:quackulous-dedicated>" --version
   )
   set_tests_properties(dedicated_version PROPERTIES LABELS "server")
+
+  add_test(
+    NAME server_bot_progression_smoke
+    COMMAND powershell
+      -ExecutionPolicy Bypass
+      -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bot-progression-smoke.ps1"
+      -RuntimeRoot "$<TARGET_FILE_DIR:quackulous-dedicated>"
+  )
+  set_tests_properties(server_bot_progression_smoke PROPERTIES
+    LABELS "smoke;server;bots;interactive"
+    TIMEOUT 90
+  )
 endif()
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/" DESTINATION "${QUACK_BASEGAME}")

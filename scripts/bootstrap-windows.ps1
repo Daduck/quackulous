@@ -106,7 +106,8 @@ function Get-CMakeGenerator {
 function Reset-StaleCMakeState {
   param(
     [string]$BuildDirectory,
-    [string]$ExpectedGenerator
+    [string]$ExpectedGenerator,
+    [string]$RepoRoot
   )
 
   $cachePath = Join-Path $BuildDirectory "CMakeCache.txt"
@@ -117,8 +118,10 @@ function Reset-StaleCMakeState {
   $cacheContent = Get-Content $cachePath -Raw
   $hasLiteralToolchain = $cacheContent -match '(?m)^CMAKE_TOOLCHAIN_FILE:.*=\$toolchain$'
   $hasWrongGenerator = $cacheContent -match "(?m)^CMAKE_GENERATOR:INTERNAL=(?!$([regex]::Escape($ExpectedGenerator))`$)"
+  $hasManifest = Test-Path (Join-Path $RepoRoot "vcpkg.json")
+  $isClassicMode = $cacheContent -match '(?m)^VCPKG_MANIFEST_MODE:BOOL=OFF$'
 
-  if ($hasLiteralToolchain -or $hasWrongGenerator) {
+  if ($hasLiteralToolchain -or $hasWrongGenerator -or ($hasManifest -and $isClassicMode)) {
     Write-Host "Removing stale CMake state from $BuildDirectory"
     Remove-Item $BuildDirectory -Recurse -Force
   }
@@ -153,15 +156,13 @@ if (-not (Test-Path $vcpkgExe)) {
   & (Join-Path $vcpkgRoot "bootstrap-vcpkg.bat")
 }
 
-& $vcpkgExe install sdl2:x64-windows openal-soft:x64-windows zlib:x64-windows
-
 $fullBuildDir = Join-Path $repoRoot $BuildDir
 $toolchain = Join-Path $vcpkgRoot "scripts\buildsystems\vcpkg.cmake"
 if (-not (Test-Path $toolchain)) {
   throw "Unable to find the vcpkg toolchain file at $toolchain"
 }
 
-Reset-StaleCMakeState -BuildDirectory $fullBuildDir -ExpectedGenerator $generator
+Reset-StaleCMakeState -BuildDirectory $fullBuildDir -ExpectedGenerator $generator -RepoRoot $repoRoot
 
 $cmakeConfigureArgs = @(
   "-S", $repoRoot,
@@ -169,13 +170,20 @@ $cmakeConfigureArgs = @(
   "-G", $generator,
   "-A", "x64",
   "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
+  "-DVCPKG_TARGET_TRIPLET=x64-windows",
   "-DQUACK_BUILD_RENDERER_OPENGL2=ON"
 )
 
 & $cmake @cmakeConfigureArgs
+if ($LASTEXITCODE -ne 0) {
+  exit $LASTEXITCODE
+}
 
 if (-not $SkipBuild) {
   & $cmake --build $fullBuildDir --config $Configuration
+  if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+  }
 }
 
 Write-Host "Runtime output: $(Join-Path $fullBuildDir "stage\$Configuration")"
