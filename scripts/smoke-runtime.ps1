@@ -37,7 +37,7 @@ $missing = @($requiredFiles | Where-Object { -not (Test-Path $_) })
 # Dynamic vcpkg dependencies are staged via TARGET_RUNTIME_DLLS; some DLL names differ between Debug and Release.
 $configDependentDllGroups = @(
   @("SDL2d.dll", "SDL2.dll"),
-  @("zlibd1.dll", "zlib1.dll"),
+  @("libzd.dll", "libz.dll"),
   @("libcurl-d.dll", "libcurl.dll")
 )
 
@@ -50,3 +50,32 @@ foreach ($group in $configDependentDllGroups) {
 if ($missing.Count -gt 0) {
   Write-Error ("Missing runtime artifacts:`n" + ($missing -join "`n"))
 }
+
+# Verify OpenAL32.dll can actually load from RuntimeRoot (catches missing
+# transitive DLLs such as fmtd.dll / fmt.dll without requiring audio hardware).
+if (-not ("Quackulous.NativeDllLoader" -as [type])) {
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+namespace Quackulous {
+  public static class NativeDllLoader {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr LoadLibraryExW(string lpLibFileName, IntPtr hFile, uint dwFlags);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool FreeLibrary(IntPtr hLibModule);
+  }
+}
+"@
+}
+
+$openAlDllPath = (Resolve-Path -LiteralPath (Join-Path $RuntimeRoot "OpenAL32.dll")).Path
+$loadFlags = [uint32]0x00001100 # LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+$handle = [Quackulous.NativeDllLoader]::LoadLibraryExW($openAlDllPath, [IntPtr]::Zero, $loadFlags)
+if ($handle -eq [IntPtr]::Zero) {
+  $win32Error = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+  throw "Failed to load '$openAlDllPath' (Win32 error $win32Error / 0x$($win32Error.ToString('X8')))."
+}
+$null = [Quackulous.NativeDllLoader]::FreeLibrary($handle)

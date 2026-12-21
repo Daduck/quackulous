@@ -19,7 +19,7 @@
 - Phase: Phase D (dependency modernization + header cleanup) and Phase 3 AI Bots complete; next focus: Phase M visual comparison / Phase 4 AI Bots (`Base Construction`) / incremental Rust `nav-core` extraction
 - Overall status: `in_progress`
 - Milestone (M): GL2 renderer enabled and stable; game runs at native resolution on modern GPUs
-- Milestone (D): `done` — all vendored C libraries and shadowed `src/SDL2/` + `src/AL/` headers removed; all C dependencies pinned in `vcpkg.json` (`4b77da7fed37817f124936239197833469f1b9a8`); Debug & Release clean (0 warnings) with 11/11 Debug smoke, `dedicated_version` (1/1), and Release runtime checks (3/3) passing
+- Milestone (D): `done` — all vendored C libraries and shadowed `src/SDL2/` + `src/AL/` headers removed; all C dependencies pinned in `vcpkg.json` (`0cd8f102740ded67d1f23db399054666f3b95c90`); Debug & Release clean (0 warnings) with 12/12 Debug smoke (incl. OpenAL), `dedicated_version` (1/1), and Release runtime checks (3/3) passing
 
 ## Completed (Phase 1 — build bring-up)
 
@@ -72,6 +72,7 @@
 | D6 | Delete `src/libspeex/`, `src/SDL12/` | `done` | Deleted both dead vendored directories. |
 | D7 | `vcpkg.json` manifest with pinned baseline | `done` | Pinned all 9 C deps to `.tools/vcpkg` HEAD `4b77da7fed37817f124936239197833469f1b9a8`; updated `bootstrap-windows.ps1` + CI for manifest mode; guarded empty `$<TARGET_RUNTIME_DLLS:...>` in `quackulous_copy_runtime_dlls`; fixed `r_width`/`r_height` in `client-module-smoke.ps1`. |
 | D8 | Remove shadowed `src/SDL2/` and `src/AL/` headers | `done` | Deleted `src/SDL2/` and `src/AL/`, removed `QUACK_USE_LOCAL_HEADERS` and dead `#ifdef USE_LOCAL_HEADERS` include branch in `src/client/qal.h`, and added `find_package(OpenAL CONFIG REQUIRED)` in `CMakeLists.txt` so all targets build cleanly against vcpkg SDL2 (`2.32.10`) and OpenAL-Soft (`1.25.1`). Debug & Release 0 warnings; 11/11 Debug smoke, `dedicated_version` (1/1), and Release checks (3/3) pass. |
+| D9 | Fix `windows-msvc` CI (`openal-soft@1.25.2#1`) and `OpenAL32.dll` staging | `done` | Bumped `vcpkg.json` baseline to `0cd8f102740ded67d1f23db399054666f3b95c90` (unblocking MSVC 14.52 CI compile of `openal-soft`, updating `zlib` to `1.4` / `libzd.dll`/`libz.dll`, `curl` to `8.24.0`, `opus` to `1.6.1`, `libjpeg-turbo` to `3.2.1#1`, `fmt` to `12.2.1`); auto-update `.tools/vcpkg` in `bootstrap-windows.ps1` when baseline is absent; stage shared `fmt::fmt` alongside `OpenAL::OpenAL` via imported targets; added `LoadLibraryExW` check in `smoke-runtime.ps1` and `client_audio_openal_bootstrap` CTest. |
 
 ## Current blockers
 

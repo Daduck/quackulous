@@ -149,11 +149,37 @@ $vcpkgRoot = Join-Path $repoRoot ".tools\vcpkg"
 
 if (-not (Test-Path $vcpkgRoot)) {
   git clone https://github.com/microsoft/vcpkg $vcpkgRoot
+  if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+  }
+}
+
+$manifestPath = Join-Path $repoRoot "vcpkg.json"
+if (Test-Path $manifestPath) {
+  $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+  $baseline = $manifest.'builtin-baseline'
+  if (-not [string]::IsNullOrWhiteSpace($baseline)) {
+    git -C $vcpkgRoot cat-file -e "$baseline^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+      Write-Host "Updating .tools/vcpkg to obtain baseline $baseline..."
+      git -C $vcpkgRoot pull --ff-only
+      if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+      }
+      & (Join-Path $vcpkgRoot "bootstrap-vcpkg.bat")
+      if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+      }
+    }
+  }
 }
 
 $vcpkgExe = Join-Path $vcpkgRoot "vcpkg.exe"
 if (-not (Test-Path $vcpkgExe)) {
   & (Join-Path $vcpkgRoot "bootstrap-vcpkg.bat")
+  if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+  }
 }
 
 $fullBuildDir = Join-Path $repoRoot $BuildDir

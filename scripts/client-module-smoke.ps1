@@ -2,7 +2,7 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$RuntimeRoot,
   [Parameter(Mandatory = $true)]
-  [ValidateSet("renderer", "renderer-opengl2", "filesystem-network", "audio")]
+  [ValidateSet("renderer", "renderer-opengl2", "filesystem-network", "audio", "audio-openal")]
   [string]$Module,
   [int]$CustomWidth = 0,
   [int]$CustomHeight = 0,
@@ -40,7 +40,8 @@ if (Test-Path -LiteralPath $pidFilePath) {
   Remove-Item -LiteralPath $pidFilePath -Force
 }
 
-$soundInit = if ($Module -eq "audio") { "1" } else { "0" }
+$soundInit = if ($Module -in @("audio", "audio-openal")) { "1" } else { "0" }
+$useOpenAL = if ($Module -eq "audio-openal") { "1" } else { "0" }
 $clientArgs = @(
   "+set", "fs_basepath", $runtimeRootPath,
   "+set", "fs_homepath", $homeRoot,
@@ -55,7 +56,8 @@ $clientArgs = @(
   "+set", "r_fullscreen", "$Fullscreen",
   "+set", "r_width", "$CustomWidth",
   "+set", "r_height", "$CustomHeight",
-  "+set", "s_initsound", $soundInit
+  "+set", "s_initsound", $soundInit,
+  "+set", "s_useOpenAL", $useOpenAL
 )
 
 if (($CustomWidth -gt 0) -and ($CustomHeight -gt 0)) {
@@ -108,6 +110,14 @@ $requiredPatterns = switch ($Module) {
       "Sound memory manager started"
     )
   }
+  "audio-openal" {
+    @(
+      "------ Initializing Sound ------",
+      "OpenAL info:",
+      "Renderer:\s+OpenAL Soft",
+      "Sound initialization successful\."
+    )
+  }
 }
 
 $readyPattern = switch ($Module) {
@@ -115,6 +125,7 @@ $readyPattern = switch ($Module) {
   "renderer-opengl2" { "----- finished R_Init -----" }
   "filesystem-network" { "Opening IP socket:" }
   "audio" { "Sound memory manager started" }
+  "audio-openal" { "Sound initialization successful\." }
 }
 
 $forbiddenPatterns = @(
@@ -127,6 +138,10 @@ $forbiddenPatterns = @(
   "recursive error after:",
   "Sys_Error:"
 )
+
+if ($Module -eq "audio-openal") {
+  $forbiddenPatterns += 'Failed to load library: "OpenAL32\.dll"'
+}
 
 $process = Start-Process -FilePath $clientExe -ArgumentList $clientArgs -WorkingDirectory $launchWorkingDirectory -PassThru
 

@@ -130,7 +130,7 @@ Completed steps:
 - D4: curl (`8.19.0`) via vcpkg (`CURL::libcurl` linked directly with `QUACK_USE_CURL_DLOPEN=OFF`, staging `libcurl-d.dll` / `libcurl.dll`). ✓ done
 - D5: libogg (`1.3.6#1`) + libvorbis (`1.3.7#4`) via vcpkg. ✓ done
 - D6: deleted `src/libspeex/`, `src/SDL12/`, and all replaced vendored directories (`src/opus-1.1/`, `src/opusfile-0.5/`, `src/libogg-1.3.1/`, `src/libvorbis-1.3.4/`, `src/jpeg-8c/`, `src/libcurl-7.35.0/`). ✓ done
-- D7: added `vcpkg.json` manifest with `builtin-baseline` pinned to `4b77da7fed37817f124936239197833469f1b9a8`. ✓ done
+- D7: added `vcpkg.json` manifest with `builtin-baseline` pinned to `4b77da7fed37817f124936239197833469f1b9a8` (later bumped to `0cd8f102740ded67d1f23db399054666f3b95c90` for `openal-soft@1.25.2#1` / MSVC 14.52 CI compatibility). ✓ done
 - D8: removed shadowed `src/SDL2/` (2.0.3) and `src/AL/` compatibility headers and `QUACK_USE_LOCAL_HEADERS`; wired `find_package(OpenAL CONFIG REQUIRED)` so all targets compile directly against vcpkg SDL2 (`2.32.10`) and OpenAL-Soft (`1.25.1`). ✓ done
 
 Baseline bump procedure:

@@ -231,15 +231,21 @@ if(QUACK_BUILD_CLIENT)
   quackulous_copy_runtime_assets(quackulous-client)
   quackulous_copy_runtime_dlls(quackulous-client)
   # OpenAL is loaded at runtime via LoadLibrary (USE_OPENAL_DLOPEN), so it is
-  # invisible to TARGET_RUNTIME_DLLS.  Stage it explicitly from the vcpkg tree.
-  if(QUACK_USE_OPENAL AND QUACK_USE_OPENAL_DLOPEN AND DEFINED VCPKG_INSTALLED_DIR)
-    set(_oal_dll_debug   "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/bin/OpenAL32.dll")
-    set(_oal_dll_release "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/OpenAL32.dll")
+  # invisible to TARGET_RUNTIME_DLLS. Stage OpenAL32.dll and its shared
+  # transitive runtime dependencies (e.g. fmt) explicitly from imported targets.
+  if(QUACK_USE_OPENAL AND QUACK_USE_OPENAL_DLOPEN)
+    set(_oal_runtime_dlls "$<TARGET_FILE:OpenAL::OpenAL>")
+    if(TARGET fmt::fmt)
+      get_target_property(_fmt_type fmt::fmt TYPE)
+      if(_fmt_type STREQUAL "SHARED_LIBRARY")
+        list(APPEND _oal_runtime_dlls "$<TARGET_FILE:fmt::fmt>")
+      endif()
+    endif()
     add_custom_command(TARGET quackulous-client POST_BUILD
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "$<IF:$<CONFIG:Debug>,${_oal_dll_debug},${_oal_dll_release}>"
+        ${_oal_runtime_dlls}
         "$<TARGET_FILE_DIR:quackulous-client>"
-      COMMENT "Staging OpenAL32.dll"
+      COMMENT "Staging OpenAL runtime DLLs"
       VERBATIM
     )
   endif()
@@ -459,6 +465,19 @@ if(QUACK_BUILD_CLIENT AND BUILD_TESTING)
       -Module audio
   )
   set_tests_properties(client_audio_bootstrap PROPERTIES
+    LABELS "smoke;bringup;interactive"
+    TIMEOUT 90
+  )
+
+  add_test(
+    NAME client_audio_openal_bootstrap
+    COMMAND powershell
+      -ExecutionPolicy Bypass
+      -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/client-module-smoke.ps1"
+      -RuntimeRoot "$<TARGET_FILE_DIR:quackulous-client>"
+      -Module audio-openal
+  )
+  set_tests_properties(client_audio_openal_bootstrap PROPERTIES
     LABELS "smoke;bringup;interactive"
     TIMEOUT 90
   )
