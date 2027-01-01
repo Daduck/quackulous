@@ -16,33 +16,31 @@
 
 ## Graphics modernization backlog (Phase M — active)
 
-### M1: GL2 renderer stabilization
-- Build `renderer_opengl2_x86_64.dll` under MSVC and fix any compile errors. (`QUACK_BUILD_RENDERER_OPENGL2` is now ON by default.)
-- Boot with `+set cl_renderer opengl2` and confirm rendering reaches a playable frame.
-- Add a GL2 CTest smoke entry alongside the existing GL1 renderer bootstrap test.
-- Document any GL2-specific MSVC quirks in LEARNINGS.md.
+Reconciled against actual codebase and asset state on 2027-01-01 (`M1–M11` bring-up complete in `PROGRESS.md`; deeper visual work below organized into prioritized tracks covering **Textures/Materials**, **Lighting/Shaders**, **Models/VFX**, and **UI/HUD/Fonts**).
 
-### M2: OpenGL 3.3 core profile for GL2
-- Replace ARB extension suffix naming (`qglCreateShaderObjectARB` etc.) with OpenGL 3.3 core equivalents (`glCreateShader` etc.) in `tr_extensions.c` and callers.
-- Once ARB names are cleaned up, switch `sdl_glimp.c` from `SDL_GL_CONTEXT_PROFILE_COMPATIBILITY` to `SDL_GL_CONTEXT_PROFILE_CORE` at version 3.3.
-- Benefit: modern driver optimization paths, no deprecated-functionality overhead, future-proofing.
+### Phase M-P0: Visual Unblockers & Core Fixes (✓ done — see `PROGRESS.md`)
+- **P0.1 — Activate GL2 properly & fix quality-killing defaults** *(expands M1/M4)*: Enable `QUACK_BUILD_RENDERER_OPENGL2=ON` in `CMakePresets.json`, add `CMAKE_CONFIGURE_DEPENDS` for GLSL fallback generation in `CMakeLists.txt`, default `cl_renderer` to `"opengl2"` with safe fallback to `"opengl1"` in `src/client/cl_main.c`, and fix GL2 defaults in `src/renderergl2/tr_init.c` (`r_picmip 0`, `r_roundImagesDown 0`, `r_ext_framebuffer_multisample 4`, `r_textureMode GL_LINEAR_MIPMAP_LINEAR`, `r_dlightMode 1`, `r_shadowMapSize 2048`, `r_shadowBlur 1`).
+- **P0.2 — OpenGL 3.3 Core alpha-testing & GL2 rendering bugfixes** *(completes M2/M7 + fixes GL2 bugs)*: Replace removed `GL_ALPHA_TEST` in Core Profile with shader `u_AlphaTest` `discard;` (`generic_fp.glsl`, `lightall_fp.glsl`, `dlight_fp.glsl`); enable `CalcSpecular` for dlights/deluxemaps/entity lights with initialized `H`/`NH`/`EH` and HDR NaN guards; fix `r_shadowCascadeZFar->integer` pointer bug, `lightViewIndependentOfCameraView = qtrue`, `fabs` axis check, depth-only `sunShadowFbo`, `r_shadows 4` `USE_DEPTH` pshadow fill shader, `r_pbr 1` `specularScale` parser, cubemap `specularScale` upload, `RawImage_UploadTexture` sRGB compression check, and `RGBAtoNormal` width clamp.
+- **P0.3 — Widescreen 2D `aspectScale` & FOV hardening** *(completes M3)*: Restore unified widescreen virtual `[0..640] x [0..480]` mapping (`xoffset = yoffset = 0`) matching `aspectScale`, `IN_GetUIMousePosition`, `CG_WorldToScreen`, and `CG_PainBlend`; auto-center non-fullscreen popup menus lacking `aspectBias` in `Menu_AspectCompensate`; fix `Item_Model_Paint` FOV; and clamp `fov_y` after `cg_fovBasis` scaling in `src/cgame/cg_view.c`.
+- **P0.4 — Unshadow & repair `z_data-1.1.0-hd.pk3`** *(new; unblocks existing 4x HD map textures)*: Add `FS_GetFileSearchPathIndex` so `R_LoadImage` prioritizes searchpath/pk3 order over file extension fallback (in both GL1 and GL2), raise `ResampleTexture` width cap from `2048` to `4096`, and repair `gamedata/base/z_data-1.1.0-hd.pk3` (restore missing varying alpha channels on TGA-derived PNGs and resize the 6 NPOT textures to power-of-two).
 
-### M3: Display and resolution hardening
-- Test and confirm 3440×1440 (21:9) and 5120×1440 (32:9) modes via `r_width`/`r_height` cvars.
-- Verify UI/HUD does not stretch at non-16:9 aspect ratios (the 2D projection uses `glConfig.windowAspect` — audit all 2D draw calls).
-- Consider exposing a `cg_fovBasis` cvar to let players explicitly choose vertical vs horizontal FOV base.
+### Phase M-P1: Lighting, HDR Bloom, Crisp Fonts & GL2 Menus (✓ done — see `PROGRESS.md`)
+- **P1.1 — Linear sRGB pipeline, HDR Bloom & clean SSAO** *(new / extends M4–M5)*: Wire `IMGFLAG_SRGB` for diffuse/albedo and 2D/UI images (keeping normal/specular/ORM linear), add a 5-mip separable/Kawase HDR Bloom pass on `tr.renderImage` (`GL_RGBA16F`) plus `emissiveMap`/`glowScale`, and move SSAO application into `lightall_fp.glsl` ambient lighting (fixing `ssao_fp.glsl` resolution scaling).
+- **P1.2 — Stock-map sun shadows (`q3map_sun`) & atmospheric fog** *(extends M5)*: Parse `q3map_sun`/`q3map_sunExt` in GL2 (`tr_shader.c`) so outdoor stock maps automatically get CSM sun shadows and optional `r_drawSunRays`; add optional height/distance exponential atmospheric fog.
+- **P1.3 — Crisp FreeType / MSDF font pipeline & GL2 options UI** *(new)*: Enable FreeType (via `vcpkg.json`) or add a 2D MSDF/SDF shader pass in `tr_font.c` (fixing the `UI_Char_Width` off-by-one bug), ship modern readable TTF fonts, fix `uiScript glCuston` typo, and expose GL2 graphics/quality cvars in `options.menu` and `ingame_options.menu`.
 
-### M4: Quality defaults for modern hardware
-- Default `r_ext_texture_filter_anisotropic 1` and `r_ext_max_anisotropy 16` in GL2 init.
-- Default `r_ext_multisample 4` (4× MSAA) in GL2 init.
-- Increase default shadow map resolution (`r_shadowMapSize`) once GL2 is stable.
-- Audit tone-mapping and HDR defaults (`r_hdr`, `r_toneMap`) for a good out-of-box look.
+### Phase M-P2: PBR Materials, VFX & HUD Feedback Overhaul (✓ done — see `PROGRESS.md`)
+- **P2.1 — PBR/Normal/Specular material upgrade & IBL cubemaps** *(concretizes M5)*: Author/package calibrated `_n` (height in alpha for POM), `_s` (3-channel ORM: AO/Roughness/Metallic), and emissive masks as DDS BC7/BC5 starting with core weapons/buildables/player-alien skins (~170 textures), then shared `titan`/`tremor` and stock maps; upgrade `r_pbr 1` to standard ORM, enable pre-convolved `GL_RGBA16F` IBL cubemaps (`r_cubeMapping 1`), and guard against false-positive `_s`/`_h` diffuse filenames.
+- **P2.2 — VFX & combat feedback overhaul** *(new)*: Soft depth-faded particles, sprite-sheet flipbook atlases (replacing 23 discrete `flame*.tga` files), `realLight` dynamic light sampling, connected triangle-strip trails (`mdriver.trail`), `missileDlight` on `blaster`/`prifle`/`lcannon`, first-person weapon recoil kick, electrocution screen/arc FX, implement `EV_BUILD_CONSTRUCT`/`EV_BUILD_DESTROY`/`EV_GIB_PLAYER` stubs in `cg_event.c`, expand `MAX_MARK_POLYS`, and upgrade `gfx/` VFX sprites to 256–512px.
+- **P2.3 — HUD readability, combat feedback & Buy/Evolve menu polish** *(new)*: Crosshair hitmarkers, directional damage arcs (`cg.damageX`/`cg.damageY`), dedicated weapon-icon killfeed, compact persistent match bar (stage/spawns/BP), contextual `CG_TUTORIAL`, translucent HUD backing panels, 256px+ crosshairs (incl. `crosshair-psaw`), icon-backed Armoury/Evolve/Build menus (`feederItemImage`), and modernized `main.menu`.
 
-### M5: Lighting and texture quality improvements (later track)
-- Evaluate normal map and specular map asset pipeline for existing Tremulous content.
-- Improve shadow quality: cascaded shadow maps are implemented in GL2 — tune cascade splits and bias.
-- Evaluate real-time ambient occlusion quality (SSAO radius, sample count) tuning.
-- Investigate PBR material workflow for new content once the base renderer is confirmed stable.
+### Phase M-P3: Skeletal Models, Forward+ Lighting & Map Relighting
+- **P3.1 — Skeletal IQM pipeline, GPU skinning & high-poly model refresh** *(new)*: Lift `SHADER_MAX_VERTEXES = 1000` cap on static/IQM meshes, implement GPU skeletal skinning + animation blending + `tag_back`, and author 5k–15k-tri IQM models starting with rigged first-person hands/weapons (replacing 0-tri `*_hand.md3`) and hero characters/buildables.
+- **P3.2 — Clustered / Tiled Forward+ dynamic lighting & shadowed point lights** *(new)*: Replace multipass `ForwardDlight` (and broken `r_dlightMode 2`) with tiled/clustered Forward+ lighting (`MAX_DLIGHTS > 32`) with shadow-capable point lights.
+- **P3.3 — Stock map relighting (deluxemaps + HDR probes) & refraction VFX** *(extends M5)*: Add sidecar deluxemap + HDR reflection-probe support (or BSP enrichment) for static lights, plus screen-space refraction distortion VFX for heat haze, jetpack exhaust, and alien acid/creep.
+
+### Completed Phase M bring-up (reference)
+- M1–M11: GL2 MSVC build, OpenGL 3.3 Core context bring-up, ultrawide/fullscreen smoke tests, initial quality defaults, and SSAO/cascade tuning. ✓ done (see `PROGRESS.md` for details)
 
 ## Migration-readiness backlog
 

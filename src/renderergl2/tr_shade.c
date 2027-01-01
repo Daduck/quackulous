@@ -356,6 +356,18 @@ static void ComputeDeformValues(int *deformGen, vec5_t deformParams)
 }
 
 
+static int AlphaTestModeFromStateBits( uint32_t stateBits )
+{
+	switch ( stateBits & GLS_ATEST_BITS )
+	{
+		case GLS_ATEST_GT_0:  return 1;
+		case GLS_ATEST_LT_80: return 2;
+		case GLS_ATEST_GE_80: return 3;
+		default:              return 0;
+	}
+}
+
+
 static void ProjectDlightTexture( void ) {
 	int		l;
 	vec3_t	origin;
@@ -412,6 +424,7 @@ static void ProjectDlightTexture( void ) {
 		vector[2] = origin[2];
 		vector[3] = scale;
 		GLSL_SetUniformVec4(sp, UNIFORM_DLIGHTINFO, vector);
+		GLSL_SetUniformInt(sp, UNIFORM_ALPHATEST, 1);
 	  
 		GL_BindToTMU( tr.dlightImage, TB_COLORMAP );
 
@@ -618,6 +631,16 @@ static void ComputeShaderColors( shaderStage_t *pStage, vec4_t baseColor, vec4_t
 	if ((backEnd.refdef.colorScale != 1.0f) && !isBlend && isWorldDraw)
 		scale *= backEnd.refdef.colorScale;
 
+	if (r_hdr->integer && isWorldDraw)
+	{
+		if (pStage->glowScale > 0.0f)
+			scale *= pStage->glowScale;
+		else if ((blend & GLS_SRCBLEND_BITS) == GLS_SRCBLEND_ONE &&
+		         (blend & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_ONE &&
+		         r_emissiveBoost->value > 1.0f)
+			scale *= r_emissiveBoost->value;
+	}
+
 	if (scale != 1.0f)
 	{
 		VectorScale(baseColor, scale, baseColor);
@@ -805,6 +828,7 @@ static void ForwardDlight( void ) {
 
 		GLSL_SetUniformInt(sp, UNIFORM_COLORGEN, pStage->rgbGen);
 		GLSL_SetUniformInt(sp, UNIFORM_ALPHAGEN, pStage->alphaGen);
+		GLSL_SetUniformInt(sp, UNIFORM_ALPHATEST, 0);
 
 		GLSL_SetUniformVec3(sp, UNIFORM_DIRECTEDLIGHT, dl->color);
 
@@ -862,6 +886,11 @@ static void ForwardDlight( void ) {
 
 		if (r_dlightMode->integer >= 2)
 			GL_BindToTMU(tr.shadowCubemaps[l], TB_SHADOWMAP);
+
+		if (r_ssao->integer && tr.screenSsaoImage && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL))
+			GL_BindToTMU(tr.screenSsaoImage, TB_SSAOMAP);
+		else
+			GL_BindToTMU(tr.whiteImage, TB_SSAOMAP);
 
 		ComputeTexMods( pStage, TB_DIFFUSEMAP, texMatrix, texOffTurb );
 		GLSL_SetUniformVec4(sp, UNIFORM_DIFFUSETEXMATRIX, texMatrix);
@@ -1218,6 +1247,7 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 
 		GLSL_SetUniformInt(sp, UNIFORM_COLORGEN, pStage->rgbGen);
 		GLSL_SetUniformInt(sp, UNIFORM_ALPHAGEN, pStage->alphaGen);
+		GLSL_SetUniformInt(sp, UNIFORM_ALPHATEST, AlphaTestModeFromStateBits(pStage->stateBits));
 
 		if ( input->fogNum )
 		{
@@ -1266,12 +1296,12 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 
 			if (renderToCubemap)
 			{
-				// force specular to nonmetal if rendering cubemaps
+				// force specular to nonmetal if rendering cubemaps (ORM: [2] = metallic)
 				if (r_pbr->integer)
-					specularScale[1] = 0.0f;
+					specularScale[2] = 0.0f;
 			}
 
-			GLSL_SetUniformVec4(sp, UNIFORM_SPECULARSCALE, pStage->specularScale);
+			GLSL_SetUniformVec4(sp, UNIFORM_SPECULARSCALE, specularScale);
 		}
 
 		//GLSL_SetUniformFloat(sp, UNIFORM_MAPLIGHTSCALE, backEnd.refdef.mapLightScale);
@@ -1383,6 +1413,11 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			}
 
 			GLSL_SetUniformVec4(sp, UNIFORM_ENABLETEXTURES, enableTextures);
+
+			if (r_ssao->integer && tr.screenSsaoImage && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) && !renderToCubemap)
+				GL_BindToTMU(tr.screenSsaoImage, TB_SSAOMAP);
+			else
+				GL_BindToTMU(tr.whiteImage, TB_SSAOMAP);
 		}
 		else if ( pStage->bundle[1].image[0] != 0 )
 		{
@@ -1395,6 +1430,29 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			// set state
 			//
 			R_BindAnimatedImageToTMU( &pStage->bundle[0], 0 );
+		}
+
+		if ( pStage->glslShaderGroup != tr.lightallShader && r_softParticles->integer )
+		{
+			vec4_t viewInfo;
+			uint32_t blendBits = pStage->stateBits & (GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS);
+			qboolean softCandidate = (tr.hdrDepthImage && !backEnd.depthFill && !renderToCubemap &&
+			                          !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) &&
+			                          !(pStage->stateBits & GLS_DEPTHMASK_TRUE) &&
+			                          blendBits != 0 && !tess.shader->isSky);
+			if ( softCandidate )
+			{
+				qboolean isAdditive = ((pStage->stateBits & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_ONE);
+				float zFar = MAX(backEnd.viewParms.zFar, r_znear->value + 1.0f);
+				VectorSet4(viewInfo, zFar / MAX(r_znear->value, 0.001f), zFar, 1.0f / 20.0f, isAdditive ? 1.0f : 0.0f);
+				GL_BindToTMU(tr.hdrDepthImage, TB_SSAOMAP);
+			}
+			else
+			{
+				VectorSet4(viewInfo, 1.0f, 1.0f, 0.0f, 0.0f);
+				GL_BindToTMU(tr.whiteImage, TB_SSAOMAP);
+			}
+			GLSL_SetUniformVec4(sp, UNIFORM_VIEWINFO, viewInfo);
 		}
 
 		//
@@ -1447,7 +1505,7 @@ static void RB_RenderShadowmap( shaderCommands_t *input )
 	ComputeDeformValues(&deformGen, deformParams);
 
 	{
-		shaderProgram_t *sp = &tr.shadowmapShader;
+		shaderProgram_t *sp = (backEnd.viewParms.flags & VPF_SHADOWMAP) ? &tr.shadowmapDepthShader : &tr.shadowmapShader;
 
 		vec4_t vector;
 

@@ -356,13 +356,15 @@ enum
 	TB_LEVELSMAP   = 1,
 	TB_SHADOWMAP3  = 1,
 	TB_NORMALMAP   = 2,
+	TB_BLOOMMAP    = 2,
 	TB_DELUXEMAP   = 3,
 	TB_SHADOWMAP2  = 3,
 	TB_SPECULARMAP = 4,
 	TB_SHADOWMAP   = 5,
 	TB_CUBEMAP     = 6,
 	TB_SHADOWMAP4  = 6,
-	NUM_TEXTURE_BUNDLES = 7
+	TB_SSAOMAP     = 7,
+	NUM_TEXTURE_BUNDLES = 8
 };
 
 typedef enum
@@ -373,6 +375,7 @@ typedef enum
 	ST_NORMALMAP,
 	ST_NORMALPARALLAXMAP,
 	ST_SPECULARMAP,
+	ST_GLOWMAP,
 	ST_GLSL
 } stageType_t;
 
@@ -401,6 +404,7 @@ typedef struct {
 
 	vec4_t normalScale;
 	vec4_t specularScale;
+	float  glowScale;
 
 } shaderStage_t;
 
@@ -651,6 +655,7 @@ typedef enum
 
 	UNIFORM_COLORGEN,
 	UNIFORM_ALPHAGEN,
+	UNIFORM_ALPHATEST,
 	UNIFORM_COLOR,
 	UNIFORM_BASECOLOR,
 	UNIFORM_VERTCOLOR,
@@ -697,6 +702,12 @@ typedef enum
 	UNIFORM_PRIMARYLIGHTRADIUS,
 
 	UNIFORM_CUBEMAPINFO,
+
+	UNIFORM_BLOOMMAP,
+	UNIFORM_SSAOMAP,
+	UNIFORM_BLOOMPARAMS,
+	UNIFORM_ATMOFOGPARAMS,
+	UNIFORM_ATMOFOGCOLOR,
 
 	UNIFORM_COUNT
 } uniform_t;
@@ -1649,7 +1660,10 @@ typedef struct {
 	image_t					*fixedLevelsImage;
 	image_t					*sunShadowDepthImage[4];
 	image_t                 *screenShadowImage;
+#define BLOOM_MIPS 5
+
 	image_t                 *screenSsaoImage;
+	image_t					*bloomImage[BLOOM_MIPS];
 	image_t					*hdrDepthImage;
 	image_t                 *renderCubeImage;
 	
@@ -1668,6 +1682,7 @@ typedef struct {
 	FBO_t					*sunShadowFbo[4];
 	FBO_t					*screenShadowFbo;
 	FBO_t					*screenSsaoFbo;
+	FBO_t					*bloomFbo[BLOOM_MIPS];
 	FBO_t					*hdrDepthFbo;
 	FBO_t                   *renderCubeFbo;
 
@@ -1705,6 +1720,7 @@ typedef struct {
 	shaderProgram_t dlightShader[DLIGHTDEF_COUNT];
 	shaderProgram_t lightallShader[LIGHTDEF_COUNT];
 	shaderProgram_t shadowmapShader;
+	shaderProgram_t shadowmapDepthShader;
 	shaderProgram_t pshadowShader;
 	shaderProgram_t down4xShader;
 	shaderProgram_t bokehShader;
@@ -1713,6 +1729,9 @@ typedef struct {
 	shaderProgram_t shadowmaskShader;
 	shaderProgram_t ssaoShader;
 	shaderProgram_t depthBlurShader[4];
+	shaderProgram_t bloomDownsampleShader[2];
+	shaderProgram_t bloomUpsampleShader;
+	shaderProgram_t atmoFogShader;
 	shaderProgram_t testcubeShader;
 
 
@@ -1905,6 +1924,17 @@ extern  cvar_t  *r_depthPrepass;
 extern  cvar_t  *r_ssao;
 extern  cvar_t  *r_ssaoSamples;
 extern  cvar_t  *r_ssaoRadius;
+extern  cvar_t  *r_srgb;
+extern  cvar_t  *r_bloom;
+extern  cvar_t  *r_bloomThreshold;
+extern  cvar_t  *r_bloomIntensity;
+extern  cvar_t  *r_emissiveBoost;
+extern  cvar_t  *r_atmoFog;
+extern  cvar_t  *r_atmoFogDensity;
+extern  cvar_t  *r_atmoFogStart;
+extern  cvar_t  *r_atmoFogMax;
+extern  cvar_t  *r_atmoFogHeightFalloff;
+extern  cvar_t  *r_softParticles;
 
 extern  cvar_t  *r_normalMapping;
 extern  cvar_t  *r_specularMapping;
@@ -1967,6 +1997,8 @@ void R_RenderDlightCubemaps(const refdef_t *fd);
 void R_RenderPshadowMaps(const refdef_t *fd);
 void R_RenderSunShadowMaps(const refdef_t *fd, int level);
 void R_RenderCubemapSide( int cubemapIndex, int cubemapSide, qboolean subscene );
+void RB_Bloom( FBO_t *hdrFbo, ivec4_t hdrBox );
+void RB_AtmoFog( FBO_t *dstFbo, ivec4_t dstBox );
 
 void R_AddMD3Surfaces( trRefEntity_t *e );
 void R_AddNullModelSurfaces( trRefEntity_t *e );

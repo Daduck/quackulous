@@ -7,6 +7,29 @@
 //STATIC OBJECTS//
 //////////////////
 
+//TRANSLUCENT CARD BACKINGS
+itemDef
+{
+  name "left-card-bg"
+  rect 40 402 146 58
+  aspectBias ALIGN_LEFT
+  visible MENU_TRUE
+  decoration
+  backcolor 0 0 0 0.42
+  style WINDOW_STYLE_FILLED
+}
+
+itemDef
+{
+  name "right-card-bg"
+  rect 454 402 146 58
+  aspectBias ALIGN_RIGHT
+  visible MENU_TRUE
+  decoration
+  backcolor 0 0 0 0.42
+  style WINDOW_STYLE_FILLED
+}
+
 //LEFT RING CIRCLE
 itemDef
 {

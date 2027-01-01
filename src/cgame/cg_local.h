@@ -61,7 +61,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define MAX_STEP_CHANGE     32
 
 #define MAX_VERTS_ON_POLY   10
-#define MAX_MARK_POLYS      256
+#define MAX_MARK_POLYS      1024
 
 #define STAT_MINUS          10  // num frame for '-' stats digit
 
@@ -913,6 +913,18 @@ typedef struct
 // After this many msec the crosshair name fades out completely
 #define CROSSHAIR_CLIENT_TIMEOUT 1000
 
+#define MAX_KILL_FEED 5
+
+typedef struct
+{
+  char      attackerName[ MAX_NAME_LENGTH ];
+  char      targetName[ MAX_NAME_LENGTH ];
+  qhandle_t icon;
+  int       attackerTeam;
+  int       targetTeam;
+  int       time;
+} killFeedEntry_t;
+
 typedef struct
 {
   int           clientFrame;                        // incremented each frame
@@ -1150,6 +1162,14 @@ typedef struct
   int           nearUsableBuildable;
   
   int           nextWeaponClickTime;
+
+  float           weaponRecoil;
+  int             weaponRecoilTime;
+  int             electrocutionTime;
+  int             hitMarkerTime;
+  qboolean        hitMarkerKill;
+  killFeedEntry_t killFeed[ MAX_KILL_FEED ];
+  int             killFeedIndex;
 } cg_t;
 
 
@@ -1164,6 +1184,7 @@ typedef struct
   qhandle_t   outlineShader;
 
   qhandle_t   level2ZapTS;
+  qhandle_t   mdriverTrailTS;
 
   qhandle_t   balloonShader;
   qhandle_t   connectionShader;
@@ -1506,6 +1527,9 @@ extern  vmCvar_t    cg_disableBuildDialogs;
 extern  vmCvar_t    cg_disableCommandDialogs;
 extern  vmCvar_t    cg_disableScannerPlane;
 extern  vmCvar_t    cg_tutorial;
+extern  vmCvar_t    cg_hitMarker;
+extern  vmCvar_t    cg_drawKillFeed;
+extern  vmCvar_t    cg_drawMatchBar;
 
 extern  vmCvar_t    cg_painBlendUpRate;
 extern  vmCvar_t    cg_painBlendDownRate;

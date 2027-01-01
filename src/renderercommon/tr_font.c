@@ -87,7 +87,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 FT_Library ftLibrary = NULL;  
 #endif
 
-#define MAX_FONTS 6
+#define MAX_FONTS 16
+#define FONT_ATLAS_SIZE 1024
 static int registeredFontCount = 0;
 static fontInfo_t registeredFont[MAX_FONTS];
 
@@ -230,12 +231,12 @@ static glyphInfo_t *RE_ConstructGlyphInfo(unsigned char *imageOut, int *xOut, in
 		scaled_height = glyph.height;
 
 		// we need to make sure we fit
-		if (*xOut + scaled_width + 1 >= 255) {
+		if (*xOut + scaled_width + 1 >= (FONT_ATLAS_SIZE - 1)) {
 			*xOut = 0;
 			*yOut += *maxHeight + 1;
 		}
 
-		if (*yOut + *maxHeight + 1 >= 255) {
+		if (*yOut + *maxHeight + 1 >= (FONT_ATLAS_SIZE - 1)) {
 			*yOut = -1;
 			*xOut = -1;
 			ri.Free(bitmap->buffer);
@@ -245,7 +246,7 @@ static glyphInfo_t *RE_ConstructGlyphInfo(unsigned char *imageOut, int *xOut, in
 
 
 		src = bitmap->buffer;
-		dst = imageOut + (*yOut * 256) + *xOut;
+		dst = imageOut + (*yOut * FONT_ATLAS_SIZE) + *xOut;
 
 		if (bitmap->pixel_mode == ft_pixel_mode_mono) {
 			for (i = 0; i < glyph.height; i++) {
@@ -270,13 +271,13 @@ static glyphInfo_t *RE_ConstructGlyphInfo(unsigned char *imageOut, int *xOut, in
 				}
 
 				src += glyph.pitch;
-				dst += 256;
+				dst += FONT_ATLAS_SIZE;
 			}
 		} else {
 			for (i = 0; i < glyph.height; i++) {
 				Com_Memcpy(dst, src, glyph.pitch);
 				src += glyph.pitch;
-				dst += 256;
+				dst += FONT_ATLAS_SIZE;
 			}
 		}
 
@@ -285,10 +286,10 @@ static glyphInfo_t *RE_ConstructGlyphInfo(unsigned char *imageOut, int *xOut, in
 
 		glyph.imageHeight = scaled_height;
 		glyph.imageWidth = scaled_width;
-		glyph.s = (float)*xOut / 256;
-		glyph.t = (float)*yOut / 256;
-		glyph.s2 = glyph.s + (float)scaled_width / 256;
-		glyph.t2 = glyph.t + (float)scaled_height / 256;
+		glyph.s = (float)*xOut / FONT_ATLAS_SIZE;
+		glyph.t = (float)*yOut / FONT_ATLAS_SIZE;
+		glyph.s2 = glyph.s + (float)scaled_width / FONT_ATLAS_SIZE;
+		glyph.t2 = glyph.t + (float)scaled_height / FONT_ATLAS_SIZE;
 
 		*xOut += scaled_width + 1;
 
@@ -333,7 +334,7 @@ float readFloat( void ) {
 
 void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 #ifdef BUILD_FREETYPE
-	FT_Face face;
+	FT_Face face = NULL;
 	int j, k, xOut, yOut, lastStart, imageNumber;
 	int scaledSize, newSize, maxHeight, left;
 	unsigned char *out, *imageBuff;
@@ -341,12 +342,16 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 	image_t *image;
 	qhandle_t h;
 	float max;
-	float dpi = 72;
+	float dpiScale;
+	float dpi;
 	float glyphScale;
+	char ttfPath[MAX_QPATH];
+	const char *ext;
 #endif
-	void *faceData;
+	void *faceData = NULL;
 	int i, len;
 	char name[1024];
+	char cacheKey[MAX_QPATH];
 
 	if (!fontName) {
 		ri.Printf(PRINT_ALL, "RE_RegisterFont: called with empty name\n");
@@ -364,7 +369,129 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 		return;
 	}
 
-	Com_sprintf(name, (int)sizeof(name), "fonts/fontImage_%i.dat",pointSize);
+	Com_sprintf(cacheKey, (int)sizeof(cacheKey), "%s_%i", fontName, pointSize);
+	for (i = 0; i < registeredFontCount; i++) {
+		if (Q_stricmp(cacheKey, registeredFont[i].name) == 0) {
+			Com_Memcpy(font, &registeredFont[i], (int)sizeof(fontInfo_t));
+			return;
+		}
+	}
+
+#ifdef BUILD_FREETYPE
+	if (ftLibrary != NULL) {
+		// Try exact TTF path (or <fontName>.ttf), then bundled fonts/default.ttf
+		ext = COM_GetExtension(fontName);
+		if (ext && !Q_stricmp(ext, "ttf")) {
+			Q_strncpyz(ttfPath, fontName, (int)sizeof(ttfPath));
+		} else {
+			Com_sprintf(ttfPath, (int)sizeof(ttfPath), "%s.ttf", fontName);
+		}
+
+		len = ri.FS_ReadFile(ttfPath, &faceData);
+		if (len <= 0) {
+			Q_strncpyz(ttfPath, "fonts/default.ttf", (int)sizeof(ttfPath));
+			len = ri.FS_ReadFile(ttfPath, &faceData);
+		}
+
+		if (len > 0 && faceData != NULL) {
+			dpiScale = (glConfig.vidHeight > 0) ? ((float)glConfig.vidHeight / 480.0f) : 1.0f;
+			dpiScale = Com_Clamp(1.0f, 3.0f, dpiScale);
+			dpi = 72.0f * dpiScale;
+
+			if (!FT_New_Memory_Face(ftLibrary, faceData, len, 0, &face) &&
+			    !FT_Set_Char_Size(face, pointSize << 6, pointSize << 6, (FT_UInt)dpi, (FT_UInt)dpi)) {
+				out = ri.Malloc(FONT_ATLAS_SIZE * FONT_ATLAS_SIZE);
+				if (out != NULL) {
+					Com_Memset(out, 0, FONT_ATLAS_SIZE * FONT_ATLAS_SIZE);
+					Com_Memset(font, 0, (int)sizeof(fontInfo_t));
+
+					maxHeight = 0;
+					xOut = 0;
+					yOut = 0;
+
+					for (i = GLYPH_START; i <= GLYPH_END; i++) {
+						RE_ConstructGlyphInfo(out, &xOut, &yOut, &maxHeight, face, (unsigned char)i, qtrue);
+					}
+
+					xOut = 0;
+					yOut = 0;
+					i = GLYPH_START;
+					lastStart = i;
+					imageNumber = 0;
+
+					while (i <= GLYPH_END + 1) {
+						if (i == GLYPH_END + 1) {
+							xOut = yOut = -1;
+						} else {
+							glyph = RE_ConstructGlyphInfo(out, &xOut, &yOut, &maxHeight, face, (unsigned char)i, qfalse);
+						}
+
+						if (xOut == -1 || yOut == -1) {
+							scaledSize = FONT_ATLAS_SIZE * FONT_ATLAS_SIZE;
+							newSize = scaledSize * 4;
+							imageBuff = ri.Malloc(newSize);
+							left = 0;
+							max = 0;
+							for (k = 0; k < scaledSize; k++) {
+								if (max < out[k]) {
+									max = out[k];
+								}
+							}
+							if (max > 0) {
+								max = 255.0f / max;
+							}
+							for (k = 0; k < scaledSize; k++) {
+								imageBuff[left++] = 255;
+								imageBuff[left++] = 255;
+								imageBuff[left++] = 255;
+								imageBuff[left++] = (byte)((float)out[k] * max);
+							}
+
+							Com_sprintf(name, (int)sizeof(name), "fonts/ft_%i_%i_%i.tga", registeredFontCount, imageNumber++, pointSize);
+							image = R_CreateImage(name, imageBuff, FONT_ATLAS_SIZE, FONT_ATLAS_SIZE, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, 0);
+							h = RE_RegisterShaderFromImage(name, LIGHTMAP_2D, image, qfalse);
+							for (j = lastStart; j < i; j++) {
+								font->glyphs[j].glyph = h;
+								Q_strncpyz(font->glyphs[j].shaderName, name, (int)sizeof(font->glyphs[j].shaderName));
+							}
+							lastStart = i;
+							Com_Memset(out, 0, FONT_ATLAS_SIZE * FONT_ATLAS_SIZE);
+							xOut = 0;
+							yOut = 0;
+							ri.Free(imageBuff);
+							if (i == GLYPH_END + 1)
+								i++;
+						} else {
+							Com_Memcpy(&font->glyphs[i], glyph, (int)sizeof(glyphInfo_t));
+							i++;
+						}
+					}
+
+					glyphScale = (72.0f / dpi) * (48.0f / (float)pointSize);
+					font->glyphScale = glyphScale;
+					Q_strncpyz(font->name, cacheKey, (int)sizeof(font->name));
+					Com_Memcpy(&registeredFont[registeredFontCount++], font, (int)sizeof(fontInfo_t));
+
+					ri.Free(out);
+					FT_Done_Face(face);
+					ri.FS_FreeFile(faceData);
+					ri.Printf(PRINT_DEVELOPER, "RE_RegisterFont: loaded FreeType '%s' @ %dpt (dpi=%.0f)\n", ttfPath, pointSize, dpi);
+					return;
+				}
+			}
+
+			if (face != NULL) {
+				FT_Done_Face(face);
+				face = NULL;
+			}
+			ri.FS_FreeFile(faceData);
+			faceData = NULL;
+		}
+	}
+#endif
+
+	// Legacy pre-baked .dat/.tga fallback
+	Com_sprintf(name, (int)sizeof(name), "fonts/fontImage_%i.dat", pointSize);
 	for (i = 0; i < registeredFontCount; i++) {
 		if (Q_stricmp(name, registeredFont[i].name) == 0) {
 			Com_Memcpy(font, &registeredFont[i], (int)sizeof(fontInfo_t));
@@ -396,8 +523,7 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 		font->glyphScale = readFloat();
 		Com_Memcpy(font->name, &fdFile[fdOffset], MAX_QPATH);
 
-//		Com_Memcpy(font, faceData, (int)sizeof(fontInfo_t));
-		Q_strncpyz(font->name, name, (int)sizeof(font->name));
+		Q_strncpyz(font->name, cacheKey, (int)sizeof(font->name));
 		for (i = GLYPH_START; i <= GLYPH_END; i++) {
 			font->glyphs[i].glyph = RE_RegisterShaderNoMip(font->glyphs[i].shaderName);
 		}
@@ -406,136 +532,7 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 		return;
 	}
 
-#ifndef BUILD_FREETYPE
-	ri.Printf(PRINT_WARNING, "RE_RegisterFont: FreeType code not available\n");
-#else
-	if (ftLibrary == NULL) {
-		ri.Printf(PRINT_WARNING, "RE_RegisterFont: FreeType not initialized.\n");
-		return;
-	}
-
-	len = ri.FS_ReadFile(fontName, &faceData);
-	if (len <= 0) {
-		ri.Printf(PRINT_WARNING, "RE_RegisterFont: Unable to read font file '%s'\n", fontName);
-		return;
-	}
-
-	// allocate on the stack first in case we fail
-	if (FT_New_Memory_Face( ftLibrary, faceData, len, 0, &face )) {
-		ri.Printf(PRINT_WARNING, "RE_RegisterFont: FreeType, unable to allocate new face.\n");
-		return;
-	}
-
-
-	if (FT_Set_Char_Size( face, pointSize << 6, pointSize << 6, dpi, dpi)) {
-		ri.Printf(PRINT_WARNING, "RE_RegisterFont: FreeType, unable to set face char size.\n");
-		return;
-	}
-
-	//*font = &registeredFonts[registeredFontCount++];
-
-	// make a 256x256 image buffer, once it is full, register it, clean it and keep going 
-	// until all glyphs are rendered
-
-	out = ri.Malloc(256*256);
-	if (out == NULL) {
-		ri.Printf(PRINT_WARNING, "RE_RegisterFont: ri.Malloc failure during output image creation.\n");
-		return;
-	}
-	Com_Memset(out, 0, 256*256);
-
-	maxHeight = 0;
-
-	for (i = GLYPH_START; i <= GLYPH_END; i++) {
-		RE_ConstructGlyphInfo(out, &xOut, &yOut, &maxHeight, face, (unsigned char)i, qtrue);
-	}
-
-	xOut = 0;
-	yOut = 0;
-	i = GLYPH_START;
-	lastStart = i;
-	imageNumber = 0;
-
-	while ( i <= GLYPH_END + 1 ) {
-
-		if ( i == GLYPH_END + 1 ) {
-			// upload/save current image buffer
-			xOut = yOut = -1;
-		} else {
-			glyph = RE_ConstructGlyphInfo(out, &xOut, &yOut, &maxHeight, face, (unsigned char)i, qfalse);
-		}
-
-		if (xOut == -1 || yOut == -1)  {
-			// ran out of room
-			// we need to create an image from the bitmap, set all the handles in the glyphs to this point
-			// 
-
-			scaledSize = 256*256;
-			newSize = scaledSize * 4;
-			imageBuff = ri.Malloc(newSize);
-			left = 0;
-			max = 0;
-			for ( k = 0; k < (scaledSize) ; k++ ) {
-				if (max < out[k]) {
-					max = out[k];
-				}
-			}
-
-			if (max > 0) {
-				max = 255/max;
-			}
-
-			for ( k = 0; k < (scaledSize) ; k++ ) {
-				imageBuff[left++] = 255;
-				imageBuff[left++] = 255;
-				imageBuff[left++] = 255;
-
-				imageBuff[left++] = ((float)out[k] * max);
-			}
-
-			Com_sprintf (name, (int)sizeof(name), "fonts/fontImage_%i_%i.tga", imageNumber++, pointSize);
-			if (r_saveFontData->integer) { 
-				WriteTGA(name, imageBuff, 256, 256);
-			}
-
-			//Com_sprintf (name, (int)sizeof(name), "fonts/fontImage_%i_%i", imageNumber++, pointSize);
-			image = R_CreateImage(name, imageBuff, 256, 256, IMGTYPE_COLORALPHA, IMGFLAG_CLAMPTOEDGE, 0 );
-			h = RE_RegisterShaderFromImage(name, LIGHTMAP_2D, image, qfalse);
-			for (j = lastStart; j < i; j++) {
-				font->glyphs[j].glyph = h;
-				Q_strncpyz(font->glyphs[j].shaderName, name, (int)sizeof(font->glyphs[j].shaderName));
-			}
-			lastStart = i;
-			Com_Memset(out, 0, 256*256);
-			xOut = 0;
-			yOut = 0;
-			ri.Free(imageBuff);
-			if ( i == GLYPH_END + 1 )
-				i++;
-		} else {
-			Com_Memcpy(&font->glyphs[i], glyph, (int)sizeof(glyphInfo_t));
-			i++;
-		}
-	}
-
-	// change the scale to be relative to 1 based on 72 dpi ( so dpi of 144 means a scale of .5 )
-	glyphScale = 72.0f / dpi;
-
-	// we also need to adjust the scale based on point size relative to 48 points as the ui scaling is based on a 48 point font
-	glyphScale *= 48.0f / pointSize;
-
-	registeredFont[registeredFontCount].glyphScale = glyphScale;
-	font->glyphScale = glyphScale;
-	Com_Memcpy(&registeredFont[registeredFontCount++], font, (int)sizeof(fontInfo_t));
-
-	if (r_saveFontData->integer) {
-		ri.FS_WriteFile(va("fonts/fontImage_%i.dat", pointSize), font, (int)sizeof(fontInfo_t));
-	}
-
-	ri.Free(out);
-
-	ri.FS_FreeFile(faceData);
-#endif
+	ri.Printf(PRINT_WARNING, "RE_RegisterFont: failed to load font '%s' at %dpt\n", fontName, pointSize);
 }
 
 

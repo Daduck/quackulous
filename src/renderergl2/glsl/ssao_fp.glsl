@@ -74,7 +74,7 @@ float ambientOcclusion(sampler2D depthMap, const vec2 tex, const float zFarDivZN
 	if (length(slope) * zFar > 5000.0)
 		return 1.0;
 
-	vec2 offsetScale = vec2(scale * 1024.0 / scaleZ);
+	vec2 offsetScale = min(scale * 24.0 / max(scaleZ, 0.0001), vec2(0.06));
 
 	mat2 rmat = randomRotation(tex);
 
@@ -98,7 +98,7 @@ float ambientOcclusion(sampler2D depthMap, const vec2 tex, const float zFarDivZN
 
 void main()
 {
-	float result = ambientOcclusion(u_ScreenDepthMap, var_ScreenTex, u_ViewInfo.x, u_ViewInfo.y, u_ViewInfo.wz * SSAO_RADIUS);
+	float result = ambientOcclusion(u_ScreenDepthMap, var_ScreenTex, u_ViewInfo.x, u_ViewInfo.y, u_ViewInfo.zw * SSAO_RADIUS);
 
 	gl_FragColor = vec4(vec3(result), 1.0);
 }

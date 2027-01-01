@@ -953,6 +953,11 @@ static int CG_CalcFov( void )
   }
   // Otherwise (e.g. 2), use legacy Tremulous approximation (fov_h * 0.75)
 
+  if ( fov_y < 1.0f )
+    fov_y = 1.0f;
+  else if ( fov_y > MAX_FOV_Y )
+    fov_y = MAX_FOV_Y;
+
   y = cg.refdef.height / tan( 0.5f * DEG2RAD( fov_y ) );
   fov_x = atan2( cg.refdef.width, y );
   fov_x = 2.0f * RAD2DEG( fov_x );

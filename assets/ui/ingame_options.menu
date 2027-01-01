@@ -1621,7 +1621,7 @@
       action
       {
         play "sound/misc/menu1.wav";
-        uiScript glCuston
+        uiScript glCustom
       }
     }
 
@@ -1845,7 +1845,7 @@
       group optionsGrp
       type ITEM_TYPE_YESNO
       text "Compress Textures:"
-      cvar "r_ext_compressed_textures "
+      cvar "r_ext_compressed_textures"
       rect SCONTENT_X (SCONTENT_Y+(11*ELEM_H)) SCONTENT_W ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
@@ -2353,6 +2353,378 @@
       {
         play "sound/misc/menu1.wav";
         exec "snd_restart"
+      }
+    }
+
+//////// GL2 GRAPHICS
+
+    itemDef
+    {
+      name system
+      text "GL2 Graphics"
+      group optionsGrp
+      style WINDOW_STYLE_EMPTY
+      rect 0 ((2*BORDER)+TOPBUTT_H+(4*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      type ITEM_TYPE_BUTTON
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textscale .25
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action
+      {
+        play "sound/misc/menu1.wav";
+        hide optionsGrp;
+        show system;
+        show gl2gfx
+      }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_MULTI
+      text "Renderer:"
+      cvar "cl_renderer"
+      cvarStrList { "OpenGL 2", "opengl2", "OpenGL 1", "opengl1" }
+      rect SCONTENT_X (SCONTENT_Y+(0*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_MULTI
+      text "MSAA:"
+      cvar "r_ext_framebuffer_multisample"
+      cvarFloatList { "Off" 0 "2x" 2 "4x" 4 }
+      rect SCONTENT_X (SCONTENT_Y+(1*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_MULTI
+      text "Anisotropy:"
+      cvar "r_ext_max_anisotropy"
+      cvarFloatList { "Off" 1 "4x" 4 "8x" 8 "16x" 16 }
+      rect SCONTENT_X (SCONTENT_Y+(2*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "HDR Rendering:"
+      cvar "r_hdr"
+      rect SCONTENT_X (SCONTENT_Y+(3*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Filmic Tone Map:"
+      cvar "r_toneMap"
+      rect SCONTENT_X (SCONTENT_Y+(4*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "HDR Bloom:"
+      cvar "r_bloom"
+      rect SCONTENT_X (SCONTENT_Y+(5*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Ambient Occlusion:"
+      cvar "r_ssao"
+      rect SCONTENT_X (SCONTENT_Y+(6*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Sun Shadows:"
+      cvar "r_sunShadows"
+      rect SCONTENT_X (SCONTENT_Y+(7*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_MULTI
+      text "Shadow Map Size:"
+      cvar "r_shadowMapSize"
+      cvarFloatList { "1024" 1024 "2048" 2048 "4096" 4096 }
+      rect SCONTENT_X (SCONTENT_Y+(8*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Sun Rays:"
+      cvar "r_drawSunRays"
+      rect SCONTENT_X (SCONTENT_Y+(9*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Atmospheric Fog:"
+      cvar "r_atmoFog"
+      rect SCONTENT_X (SCONTENT_Y+(10*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Normal Mapping:"
+      cvar "r_normalMapping"
+      rect SCONTENT_X (SCONTENT_Y+(11*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Specular Mapping:"
+      cvar "r_specularMapping"
+      rect SCONTENT_X (SCONTENT_Y+(12*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "PBR Materials:"
+      cvar "r_pbr"
+      rect SCONTENT_X (SCONTENT_Y+(13*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Parallax Mapping:"
+      cvar "r_parallaxMapping"
+      rect SCONTENT_X (SCONTENT_Y+(14*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Cube Mapping (IBL):"
+      cvar "r_cubeMapping"
+      rect SCONTENT_X (SCONTENT_Y+(15*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Soft Particles:"
+      cvar "r_softParticles"
+      rect SCONTENT_X (SCONTENT_Y+(16*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Borderless Window:"
+      cvar "r_noborder"
+      rect SCONTENT_X (SCONTENT_Y+(17*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav"; uiScript glCustom }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_MULTI
+      text "FOV Basis:"
+      cvar "cg_fovBasis"
+      cvarFloatList { "Hor+ (4:3)" 0 "Vertical" 1 "Legacy" 2 }
+      rect SCONTENT_X (SCONTENT_Y+(18*11)) SCONTENT_W 11
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx SCONTENT_OFF
+      textscale .20
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav" }
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      type ITEM_TYPE_BUTTON
+      text "APPLY"
+      textscale .25
+      style WINDOW_STYLE_EMPTY
+      rect SCONTENT_X (SCONTENT_Y+(19*11)+4) SCONTENT_W ELEM_H
+      textalign ALIGN_CENTER
+      textvalign VALIGN_CENTER
+      forecolor 1 1 1 1
+      visible MENU_FALSE
+      action
+      {
+        play "sound/misc/menu1.wav";
+        exec "vid_restart"
       }
     }
   }

@@ -311,10 +311,10 @@ static void ResampleTexture( byte *in, int inwidth, int inheight, byte *out,
 	int		i, j;
 	byte	*inrow, *inrow2;
 	int		frac, fracstep;
-	int		p1[2048], p2[2048];
+	int		p1[4096], p2[4096];
 	byte	*pix1, *pix2, *pix3, *pix4;
 
-	if (outwidth>2048)
+	if (outwidth>4096)
 		ri.Error(ERR_DROP, "ResampleTexture: max width");
 								
 	fracstep = inwidth*0x10000/outwidth;
@@ -477,11 +477,11 @@ static void RGBAtoNormal(const byte *in, byte *out, int width, int height, qbool
 
 					if (clampToEdge)
 					{
-						src_x = CLAMP(src_x, 0, height - 1);
+						src_x = CLAMP(src_x, 0, width - 1);
 					}
 					else
 					{
-						src_x = (src_x + height) % height;
+						src_x = (src_x + width) % width;
 					}
 
 					s[i++] = *(out + (src_y * width + src_x) * 4 + 3);
@@ -1623,6 +1623,7 @@ static GLenum RawImage_GetFormat(const byte *data, int numPixels, GLenum picForm
 	GLenum internalFormat = GL_RGB;
 	qboolean forceNoCompression = !!(flags & IMGFLAG_NO_COMPRESSION);
 	qboolean normalmap = (type == IMGTYPE_NORMAL || type == IMGTYPE_NORMALHEIGHT);
+	qboolean srgb = (r_srgb->integer && (flags & IMGFLAG_SRGB) && !normalmap && !lightMap);
 
 	if (picFormat != GL_RGBA8)
 		return picFormat;
@@ -1710,15 +1711,19 @@ static GLenum RawImage_GetFormat(const byte *data, int numPixels, GLenum picForm
 			{
 				if ( !forceNoCompression && (glRefConfig.textureCompression & TCR_BPTC) )
 				{
-					internalFormat = GL_COMPRESSED_RGBA_BPTC_UNORM_ARB;
+					internalFormat = srgb ? GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_ARB : GL_COMPRESSED_RGBA_BPTC_UNORM_ARB;
 				}
 				else if ( !forceNoCompression && glConfig.textureCompression == TC_S3TC_ARB )
 				{
-					internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
+					internalFormat = srgb ? GL_COMPRESSED_SRGB_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
 				}
 				else if ( !forceNoCompression && glConfig.textureCompression == TC_S3TC )
 				{
 					internalFormat = GL_RGB4_S3TC;
+				}
+				else if ( srgb )
+				{
+					internalFormat = GL_SRGB8_ALPHA8_EXT;
 				}
 				else if ( r_texturebits->integer == 16 )
 				{
@@ -1749,11 +1754,15 @@ static GLenum RawImage_GetFormat(const byte *data, int numPixels, GLenum picForm
 			{
 				if ( !forceNoCompression && (glRefConfig.textureCompression & TCR_BPTC) )
 				{
-					internalFormat = GL_COMPRESSED_RGBA_BPTC_UNORM_ARB;
+					internalFormat = srgb ? GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM_ARB : GL_COMPRESSED_RGBA_BPTC_UNORM_ARB;
 				}
 				else if ( !forceNoCompression && glConfig.textureCompression == TC_S3TC_ARB )
 				{
-					internalFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+					internalFormat = srgb ? GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+				}
+				else if ( srgb )
+				{
+					internalFormat = GL_SRGB8_ALPHA8_EXT;
 				}
 				else if ( r_texturebits->integer == 16 )
 				{
@@ -1908,7 +1917,7 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 {
 	int dataFormat, dataType;
 	qboolean rgtc = (internalFormat == GL_COMPRESSED_RG_RGTC2);
-	qboolean compressed = (!(picFormat == GL_RGBA8) || (picFormat == GL_SRGB8_ALPHA8_EXT));
+	qboolean compressed = (picFormat != GL_RGBA8 && picFormat != GL_SRGB8_ALPHA8_EXT);
 	qboolean mipmap = !!(flags & IMGFLAG_MIPMAP);
 	qboolean picmip = !!(flags & IMGFLAG_PICMIP);
 	int size, miplevel;
@@ -2271,12 +2280,21 @@ Loads any of the supported image types into a cannonical
 */
 void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips )
 {
-	qboolean orgNameFailed = qfalse;
-	int orgLoader = -1;
-	int i;
-	char localName[ MAX_QPATH ];
-	const char *ext;
-	char *altName;
+	typedef struct
+	{
+		char		path[ MAX_QPATH ];
+		qboolean	isDDS;
+		int			loaderIndex;
+		int			searchRank;
+		int			tieRank;
+	} imageCandidate_t;
+
+	imageCandidate_t candidates[ 8 ];
+	int numCandidates = 0;
+	int i, j;
+	char baseName[ MAX_QPATH ];
+	const char *orgExt;
+	qboolean orgMatched = qfalse;
 
 	*pic = NULL;
 	*width = 0;
@@ -2284,78 +2302,80 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 	*picFormat = GL_RGBA8;
 	*numMips = 0;
 
-	Q_strncpyz( localName, name, MAX_QPATH );
+	orgExt = COM_GetExtension( name );
+	COM_StripExtension( name, baseName, MAX_QPATH );
 
-	ext = COM_GetExtension( localName );
-
-	// If compressed textures are enabled, try loading a DDS first, it'll load fastest
-	if (r_ext_compressed_textures->integer)
+	// Collect DDS candidate when compressed textures are enabled
+	if ( r_ext_compressed_textures->integer && numCandidates < ARRAY_LEN( candidates ) )
 	{
-		char ddsName[MAX_QPATH];
+		imageCandidate_t *cand = &candidates[ numCandidates ];
+		Com_sprintf( cand->path, (int)sizeof( cand->path ), "%s.dds", baseName );
+		cand->searchRank = ri.FS_GetFileSearchPathIndex( cand->path );
+		if ( cand->searchRank >= 0 )
+		{
+			cand->isDDS = qtrue;
+			cand->loaderIndex = -1;
+			cand->tieRank = -1;
+			numCandidates++;
+		}
+	}
 
-		COM_StripExtension(name, ddsName, MAX_QPATH);
-		Q_strcat(ddsName, MAX_QPATH, ".dds");
+	// Collect all matching image format candidates across searchpaths
+	for ( i = 0; i < numImageLoaders && numCandidates < ARRAY_LEN( candidates ); i++ )
+	{
+		imageCandidate_t *cand = &candidates[ numCandidates ];
+		Com_sprintf( cand->path, (int)sizeof( cand->path ), "%s.%s", baseName, imageLoaders[ i ].ext );
+		cand->searchRank = ri.FS_GetFileSearchPathIndex( cand->path );
+		if ( cand->searchRank >= 0 )
+		{
+			cand->isDDS = qfalse;
+			cand->loaderIndex = i;
+			// Within the same searchpath: prefer exact requested extension, then loader order
+			cand->tieRank = ( *orgExt && !Q_stricmp( orgExt, imageLoaders[ i ].ext ) ) ? 0 : ( i + 1 );
+			numCandidates++;
+		}
+	}
 
-		R_LoadDDS(ddsName, pic, width, height, picFormat, numMips);
+	// Sort ascending by (searchRank, tieRank): highest-priority pk3/dir beats extension fallback
+	for ( i = 0; i < numCandidates - 1; i++ )
+	{
+		for ( j = i + 1; j < numCandidates; j++ )
+		{
+			if ( candidates[ j ].searchRank < candidates[ i ].searchRank ||
+				( candidates[ j ].searchRank == candidates[ i ].searchRank &&
+				  candidates[ j ].tieRank < candidates[ i ].tieRank ) )
+			{
+				imageCandidate_t tmp = candidates[ i ];
+				candidates[ i ] = candidates[ j ];
+				candidates[ j ] = tmp;
+			}
+		}
+	}
 
-		// If loaded, we're done.
-		if (*pic)
+	// Load first candidate that decodes cleanly
+	for ( i = 0; i < numCandidates; i++ )
+	{
+		if ( candidates[ i ].isDDS )
+		{
+			R_LoadDDS( candidates[ i ].path, pic, width, height, picFormat, numMips );
+		}
+		else
+		{
+			imageLoaders[ candidates[ i ].loaderIndex ].ImageLoader( candidates[ i ].path, pic, width, height );
+		}
+
+		if ( *pic )
+		{
+			if ( *orgExt && !candidates[ i ].isDDS && !Q_stricmp( orgExt, imageLoaders[ candidates[ i ].loaderIndex ].ext ) )
+			{
+				orgMatched = qtrue;
+			}
+
+			if ( *orgExt && !orgMatched )
+			{
+				ri.Printf( PRINT_DEVELOPER, "NOTE: overriding %s with %s\n", name, candidates[ i ].path );
+			}
 			return;
-	}
-
-	if( *ext )
-	{
-		// Look for the correct loader and use it
-		for( i = 0; i < numImageLoaders; i++ )
-		{
-			if( !Q_stricmp( ext, imageLoaders[ i ].ext ) )
-			{
-				// Load
-				imageLoaders[ i ].ImageLoader( localName, pic, width, height );
-				break;
-			}
-		}
-
-		// A loader was found
-		if( i < numImageLoaders )
-		{
-			if( *pic == NULL )
-			{
-				// Loader failed, most likely because the file isn't there;
-				// try again without the extension
-				orgNameFailed = qtrue;
-				orgLoader = i;
-				COM_StripExtension( name, localName, MAX_QPATH );
-			}
-			else
-			{
-				// Something loaded
-				return;
-			}
-		}
-	}
-
-	// Try and find a suitable match using all
-	// the image formats supported
-	for( i = 0; i < numImageLoaders; i++ )
-	{
-		if (i == orgLoader)
-			continue;
-
-		altName = va( "%s.%s", localName, imageLoaders[ i ].ext );
-
-		// Load
-		imageLoaders[ i ].ImageLoader( altName, pic, width, height );
-
-		if( *pic )
-		{
-			if( orgNameFailed )
-			{
-				ri.Printf( PRINT_DEVELOPER, "WARNING: %s not present, using %s instead\n",
-						name, altName );
-			}
-
-			break;
 		}
 	}
 }
@@ -2758,7 +2778,7 @@ void R_CreateBuiltinImages( void ) {
 		if (r_shadowBlur->integer)
 			tr.screenScratchImage = R_CreateImage("screenScratch", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, rgbFormat);
 
-		if (r_shadowBlur->integer || r_ssao->integer)
+		if (r_shadowBlur->integer || r_ssao->integer || r_softParticles->integer)
 			tr.hdrDepthImage = R_CreateImage("*hdrDepth", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_INTENSITY32F_ARB);
 
 		if (r_drawSunRays->integer)
@@ -2810,6 +2830,16 @@ void R_CreateBuiltinImages( void ) {
 			tr.screenSsaoImage = R_CreateImage("*screenSsao", NULL, width / 2, height / 2, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA8);
 		}
 
+		if (r_bloom->integer && r_hdr->integer)
+		{
+			for (x = 0; x < BLOOM_MIPS; x++)
+			{
+				int bw = MAX(1, width >> (x + 1));
+				int bh = MAX(1, height >> (x + 1));
+				tr.bloomImage[x] = R_CreateImage(va("*bloom%d", x), NULL, bw, bh, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, hdrFormat);
+			}
+		}
+
 		if (r_shadows->integer == 4)
 		{
 			for( x = 0; x < MAX_DRAWN_PSHADOWS; x++)
@@ -2832,7 +2862,7 @@ void R_CreateBuiltinImages( void ) {
 
 		if (r_cubeMapping->integer)
 		{
-			tr.renderCubeImage = R_CreateImage("*renderCube", NULL, r_cubemapSize->integer, r_cubemapSize->integer, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MIPMAP | IMGFLAG_CUBEMAP, rgbFormat);
+			tr.renderCubeImage = R_CreateImage("*renderCube", NULL, r_cubemapSize->integer, r_cubemapSize->integer, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE | IMGFLAG_MIPMAP | IMGFLAG_CUBEMAP, hdrFormat);
 		}
 	}
 }

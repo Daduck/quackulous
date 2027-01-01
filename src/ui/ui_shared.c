@@ -1232,13 +1232,38 @@ void Menu_AspectCompensate( menuDef_t *menu )
   }
   else
   {
+    qboolean anyItemHasBias = qfalse;
+
     for( i = 0; i < menu->itemCount; i++ )
     {
-      Menu_AspectiseRect( menu->items[ i ]->window.aspectBias,
-                          &menu->items[ i ]->window.rectClient );
-
       if( menu->items[ i ]->window.aspectBias != ASPECT_NONE )
+      {
+        anyItemHasBias = qtrue;
+        break;
+      }
+    }
+
+    if( !anyItemHasBias && !menu->fullScreen )
+    {
+      Menu_AspectiseRect( ALIGN_CENTER, &menu->window.rect );
+
+      for( i = 0; i < menu->itemCount; i++ )
+      {
+        menu->items[ i ]->window.rectClient.x *= DC->aspectScale;
+        menu->items[ i ]->window.rectClient.w *= DC->aspectScale;
         menu->items[ i ]->textalignx *= DC->aspectScale;
+      }
+    }
+    else
+    {
+      for( i = 0; i < menu->itemCount; i++ )
+      {
+        Menu_AspectiseRect( menu->items[ i ]->window.aspectBias,
+                            &menu->items[ i ]->window.rectClient );
+
+        if( menu->items[ i ]->window.aspectBias != ASPECT_NONE )
+          menu->items[ i ]->textalignx *= DC->aspectScale;
+      }
     }
   }
 }
@@ -2017,10 +2042,13 @@ float UI_Char_Width( const char **text, float scale )
       }
     }
 
-    (*text)++;
+    {
+      unsigned char ch = (unsigned char)**text;
+      (*text)++;
 
-    glyph = &font->glyphs[ (int)**text ];
-    return glyph->xSkip * DC->aspectScale * scale * font->glyphScale;
+      glyph = &font->glyphs[ ch ];
+      return glyph->xSkip * DC->aspectScale * scale * font->glyphScale;
+    }
   }
 
   return 0.0f;
@@ -5356,8 +5384,20 @@ void Item_Model_Paint( itemDef_t *item )
   else
     origin[0] = item->textscale;
 
-  refdef.fov_x = ( modelPtr->fov_x ) ? modelPtr->fov_x : w;
-  refdef.fov_y = ( modelPtr->fov_y ) ? modelPtr->fov_y : h;
+  refdef.fov_x = ( modelPtr->fov_x > 0.0f ) ? modelPtr->fov_x : 90.0f;
+  if ( modelPtr->fov_y > 0.0f )
+  {
+    refdef.fov_y = modelPtr->fov_y;
+  }
+  else if ( refdef.width > 0 && refdef.height > 0 )
+  {
+    float x_fov = refdef.width / tan( 0.5f * DEG2RAD( refdef.fov_x ) );
+    refdef.fov_y = 2.0f * RAD2DEG( atan2( refdef.height, x_fov ) );
+  }
+  else
+  {
+    refdef.fov_y = refdef.fov_x;
+  }
 
   //refdef.fov_x = (int)((float)refdef.width / 640.0f * 90.0f);
   //xx = refdef.width / tan( refdef.fov_x / 360 * M_PI );
@@ -5521,7 +5561,29 @@ void Item_ListBoxRow_Paint( itemDef_t *item, int row, int renderPos, qboolean hi
         DC->drawHandlePic( x + offset, y, listPtr->elementHeight, listPtr->elementHeight, optionalImage );
       else if( text[ 0 ] )
       {
-        UI_Text_Paint( x + offset, y + m + ( ( listPtr->elementHeight - m ) / 2.0f ),
+        qhandle_t rowIcon = 0;
+        float textX = x + offset;
+
+        if( item->feederID == FEEDER_TREMHUMANITEMS ||
+            item->feederID == FEEDER_TREMHUMANARMOURYBUY ||
+            item->feederID == FEEDER_TREMHUMANARMOURYSELL ||
+            item->feederID == FEEDER_TREMALIENCLASSES ||
+            item->feederID == FEEDER_TREMALIENUPGRADE ||
+            item->feederID == FEEDER_TREMALIENBUILD ||
+            item->feederID == FEEDER_TREMHUMANBUILD )
+        {
+          rowIcon = DC->feederItemImage( item->feederID, row );
+        }
+
+        if( rowIcon > 0 )
+        {
+          float iconH = listPtr->elementHeight - 4.0f;
+          float iconW = iconH * DC->aspectScale;
+          DC->drawHandlePic( x + offset, y + 2.0f, iconW, iconH, rowIcon );
+          textX += iconW + 4.0f * DC->aspectScale;
+        }
+
+        UI_Text_Paint( textX, y + m + ( ( listPtr->elementHeight - m ) / 2.0f ),
             item->textscale, item->window.foreColor, text, 0,
             0, item->textStyle );
       }

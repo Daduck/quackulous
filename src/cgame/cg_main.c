@@ -190,6 +190,9 @@ vmCvar_t  cg_disableBuildDialogs;
 vmCvar_t  cg_disableCommandDialogs;
 vmCvar_t  cg_disableScannerPlane;
 vmCvar_t  cg_tutorial;
+vmCvar_t  cg_hitMarker;
+vmCvar_t  cg_drawKillFeed;
+vmCvar_t  cg_drawMatchBar;
 
 vmCvar_t  cg_painBlendUpRate;
 vmCvar_t  cg_painBlendDownRate;
@@ -309,6 +312,9 @@ static cvarTable_t cvarTable[ ] =
   { &cg_disableCommandDialogs, "cg_disableCommandDialogs", "0", CVAR_ARCHIVE },
   { &cg_disableScannerPlane, "cg_disableScannerPlane", "0", CVAR_ARCHIVE },
   { &cg_tutorial, "cg_tutorial", "1", CVAR_ARCHIVE },
+  { &cg_hitMarker, "cg_hitMarker", "1", CVAR_ARCHIVE },
+  { &cg_drawKillFeed, "cg_drawKillFeed", "1", CVAR_ARCHIVE },
+  { &cg_drawMatchBar, "cg_drawMatchBar", "1", CVAR_ARCHIVE },
   { &cg_hudFiles, "cg_hudFiles", "ui/hud.txt", CVAR_ARCHIVE},
   { NULL, "cg_alienConfig", "", CVAR_ARCHIVE },
   { NULL, "cg_humanConfig", "", CVAR_ARCHIVE },
@@ -1629,6 +1635,8 @@ void CG_LoadHudMenu( void )
                        ( 480.0f * cgs.glconfig.vidWidth ) );
   cgDC.xscale = cgs.glconfig.vidWidth / 640.0f;
   cgDC.yscale = cgs.glconfig.vidHeight / 480.0f;
+  cgDC.xoffset = 0.0f;
+  cgDC.yoffset = 0.0f;
 
   cgDC.smallFontScale = CG_Cvar_Get( "ui_smallFont" );
   cgDC.bigFontScale = CG_Cvar_Get( "ui_bigFont" );
@@ -1746,15 +1754,10 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum )
 
   // get the rendering configuration from the client system
   trap_GetGlconfig( &cgs.glconfig );
-  {
-    float scaleX = cgs.glconfig.vidWidth / 640.0f;
-    float scaleY = cgs.glconfig.vidHeight / 480.0f;
-    float scale = (scaleX < scaleY) ? scaleX : scaleY;
-    cgs.screenXScale = scale;
-    cgs.screenYScale = scale;
-    cgs.screenXOffset = (cgs.glconfig.vidWidth - 640.0f * scale) / 2.0f;
-    cgs.screenYOffset = (cgs.glconfig.vidHeight - 480.0f * scale) / 2.0f;
-  }
+  cgs.screenXScale = cgs.glconfig.vidWidth / 640.0f;
+  cgs.screenYScale = cgs.glconfig.vidHeight / 480.0f;
+  cgs.screenXOffset = 0.0f;
+  cgs.screenYOffset = 0.0f;
 
   // load a few needed things before we do any screen updates
   cgs.media.whiteShader     = trap_R_RegisterShader( "white" );

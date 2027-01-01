@@ -1762,6 +1762,67 @@ int	FS_FileIsInPAK(const char *filename, int *pChecksum ) {
 }
 
 /*
+==================
+FS_GetFileSearchPathIndex
+
+Returns the 0-based index of the highest-priority searchpath containing qpath
+(0 = highest priority), or -1 if not found.
+==================
+*/
+int FS_GetFileSearchPathIndex(const char *qpath) {
+	searchpath_t	*search;
+	pack_t			*pak;
+	fileInPack_t	*pakFile;
+	long			hash = 0;
+	int				index = 0;
+
+	if ( !fs_searchpaths ) {
+		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
+	}
+
+	if ( !qpath ) {
+		Com_Error( ERR_FATAL, "FS_GetFileSearchPathIndex: NULL 'qpath' parameter passed" );
+	}
+
+	if ( qpath[0] == '/' || qpath[0] == '\\' ) {
+		qpath++;
+	}
+
+	if ( strstr( qpath, ".." ) || strstr( qpath, "::" ) ) {
+		return -1;
+	}
+
+	for ( search = fs_searchpaths ; search ; search = search->next, index++ ) {
+		if ( search->pack ) {
+			hash = FS_HashFileName(qpath, search->pack->hashSize);
+			if ( search->pack->hashTable[hash] ) {
+				if ( !FS_PakIsPure(search->pack) ) {
+					continue;
+				}
+
+				pak = search->pack;
+				pakFile = pak->hashTable[hash];
+				do {
+					if ( !FS_FilenameCompare( pakFile->name, qpath ) ) {
+						return index;
+					}
+					pakFile = pakFile->next;
+				} while(pakFile != NULL);
+			}
+		} else if ( search->dir && !fs_numServerPaks ) {
+			char *netpath = FS_BuildOSPath( search->dir->path, search->dir->gamedir, qpath );
+			FILE *filep = Sys_FOpen( netpath, "rb" );
+			if ( filep ) {
+				fclose( filep );
+				return index;
+			}
+		}
+	}
+
+	return -1;
+}
+
+/*
 ============
 FS_ReadFileDir
 

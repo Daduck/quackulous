@@ -1,7 +1,9 @@
 uniform sampler2D u_TextureMap;
 uniform sampler2D u_LevelsMap;
+uniform sampler2D u_BloomMap;
 
 uniform vec4      u_Color;
+uniform vec4      u_BloomParams; // z = bloom intensity
 
 
 uniform vec2      u_AutoExposureMinMax;
@@ -28,9 +30,11 @@ void main()
 {
 	vec4 color = texture2D(u_TextureMap, var_TexCoords) * u_Color;
 
-#if defined(USE_PBR)
+#if defined(USE_PBR) && !defined(USE_SRGB)
 	color.rgb *= color.rgb;
 #endif
+
+	color.rgb += texture2D(u_BloomMap, var_TexCoords).rgb * u_BloomParams.z;
 
 	vec3 minAvgMax = texture2D(u_LevelsMap, var_TexCoords).rgb;
 	vec3 logMinAvgMaxLum = clamp(minAvgMax * 20.0 - 10.0, -u_AutoExposureMinMax.y, -u_AutoExposureMinMax.x);
@@ -46,7 +50,9 @@ void main()
 
 	color.rgb = clamp(color.rgb * var_InvWhite, 0.0, 1.0);
 
-#if defined(USE_PBR)
+#if defined(USE_SRGB)
+	color.rgb = pow(max(color.rgb, vec3(0.0)), vec3(1.0 / 2.2));
+#elif defined(USE_PBR)
 	color.rgb = sqrt(color.rgb);
 #endif
 

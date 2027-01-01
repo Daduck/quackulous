@@ -948,74 +948,75 @@ Loads any of the supported image types into a cannonical
 */
 void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 {
-	qboolean orgNameFailed = qfalse;
-	int orgLoader = -1;
-	int i;
-	char localName[ MAX_QPATH ];
-	const char *ext;
-	char *altName;
+	typedef struct
+	{
+		char	path[ MAX_QPATH ];
+		int		loaderIndex;
+		int		searchRank;
+		int		tieRank;
+	} imageCandidate_t;
+
+	imageCandidate_t candidates[ 8 ];
+	int numCandidates = 0;
+	int i, j;
+	char baseName[ MAX_QPATH ];
+	const char *orgExt;
+	qboolean orgMatched = qfalse;
 
 	*pic = NULL;
 	*width = 0;
 	*height = 0;
 
-	Q_strncpyz( localName, name, MAX_QPATH );
+	orgExt = COM_GetExtension( name );
+	COM_StripExtension( name, baseName, MAX_QPATH );
 
-	ext = COM_GetExtension( localName );
-
-	if( *ext )
+	// Collect all matching image format candidates across searchpaths
+	for ( i = 0; i < numImageLoaders && numCandidates < ARRAY_LEN( candidates ); i++ )
 	{
-		// Look for the correct loader and use it
-		for( i = 0; i < numImageLoaders; i++ )
+		imageCandidate_t *cand = &candidates[ numCandidates ];
+		Com_sprintf( cand->path, (int)sizeof( cand->path ), "%s.%s", baseName, imageLoaders[ i ].ext );
+		cand->searchRank = ri.FS_GetFileSearchPathIndex( cand->path );
+		if ( cand->searchRank >= 0 )
 		{
-			if( !Q_stricmp( ext, imageLoaders[ i ].ext ) )
-			{
-				// Load
-				imageLoaders[ i ].ImageLoader( localName, pic, width, height );
-				break;
-			}
+			cand->loaderIndex = i;
+			// Within the same searchpath: prefer exact requested extension, then loader order
+			cand->tieRank = ( *orgExt && !Q_stricmp( orgExt, imageLoaders[ i ].ext ) ) ? 0 : ( i + 1 );
+			numCandidates++;
 		}
+	}
 
-		// A loader was found
-		if( i < numImageLoaders )
+	// Sort ascending by (searchRank, tieRank): highest-priority pk3/dir beats extension fallback
+	for ( i = 0; i < numCandidates - 1; i++ )
+	{
+		for ( j = i + 1; j < numCandidates; j++ )
 		{
-			if( *pic == NULL )
+			if ( candidates[ j ].searchRank < candidates[ i ].searchRank ||
+				( candidates[ j ].searchRank == candidates[ i ].searchRank &&
+				  candidates[ j ].tieRank < candidates[ i ].tieRank ) )
 			{
-				// Loader failed, most likely because the file isn't there;
-				// try again without the extension
-				orgNameFailed = qtrue;
-				orgLoader = i;
-				COM_StripExtension( name, localName, MAX_QPATH );
-			}
-			else
-			{
-				// Something loaded
-				return;
+				imageCandidate_t tmp = candidates[ i ];
+				candidates[ i ] = candidates[ j ];
+				candidates[ j ] = tmp;
 			}
 		}
 	}
 
-	// Try and find a suitable match using all
-	// the image formats supported
-	for( i = 0; i < numImageLoaders; i++ )
+	// Load first candidate that decodes cleanly
+	for ( i = 0; i < numCandidates; i++ )
 	{
-		if (i == orgLoader)
-			continue;
-
-		altName = va( "%s.%s", localName, imageLoaders[ i ].ext );
-
-		// Load
-		imageLoaders[ i ].ImageLoader( altName, pic, width, height );
-
-		if( *pic )
+		imageLoaders[ candidates[ i ].loaderIndex ].ImageLoader( candidates[ i ].path, pic, width, height );
+		if ( *pic )
 		{
-			if( orgNameFailed )
+			if ( *orgExt && !Q_stricmp( orgExt, imageLoaders[ candidates[ i ].loaderIndex ].ext ) )
 			{
-				ri.Printf( PRINT_DEVELOPER, "WARNING: %s not present, using %s instead\n",
-						name, altName );
+				orgMatched = qtrue;
 			}
 
-			break;
+			if ( *orgExt && !orgMatched )
+			{
+				ri.Printf( PRINT_DEVELOPER, "NOTE: overriding %s with %s\n", name, candidates[ i ].path );
+			}
+			return;
 		}
 	}
 }

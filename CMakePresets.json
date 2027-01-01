@@ -14,7 +14,7 @@
       "binaryDir": "${sourceDir}/build/windows-msvc",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
-        "QUACK_BUILD_RENDERER_OPENGL2": "OFF",
+        "QUACK_BUILD_RENDERER_OPENGL2": "ON",
         "QUACK_BUILD_CLIENT": "ON",
         "QUACK_BUILD_SERVER": "ON",
         "QUACK_BUILD_GAME_DLLS": "ON"
@@ -28,7 +28,7 @@
       "binaryDir": "${sourceDir}/build/windows-msvc",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
-        "QUACK_BUILD_RENDERER_OPENGL2": "OFF",
+        "QUACK_BUILD_RENDERER_OPENGL2": "ON",
         "QUACK_BUILD_CLIENT": "ON",
         "QUACK_BUILD_SERVER": "ON",
         "QUACK_BUILD_GAME_DLLS": "ON"

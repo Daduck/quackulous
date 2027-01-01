@@ -44,6 +44,7 @@ set(QUACK_BASEGAME "base")
 find_package(SDL2 CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
 find_package(JPEG REQUIRED)
+find_package(Freetype REQUIRED)
 if(QUACK_USE_OPENAL)
   find_package(OpenAL CONFIG REQUIRED)
 endif()
@@ -75,6 +76,7 @@ function(quackulous_generate_glsl_fallback out_var)
     else()
       set(shader_path "${CMAKE_CURRENT_SOURCE_DIR}/${shader}")
     endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${shader_path}")
     file(READ "${shader_path}" shader_source)
     string(REPLACE "\\" "\\\\" shader_source "${shader_source}")
     string(REPLACE "\"" "\\\"" shader_source "${shader_source}")
@@ -284,6 +286,7 @@ if(QUACK_BUILD_CLIENT)
   target_link_libraries(quackulous-renderer-opengl1 PRIVATE
     SDL2::SDL2
     JPEG::JPEG
+    Freetype::Freetype
     gdi32
     ole32
     opengl32
@@ -291,6 +294,7 @@ if(QUACK_BUILD_CLIENT)
     winmm
     ws2_32
   )
+  target_compile_definitions(quackulous-renderer-opengl1 PRIVATE BUILD_FREETYPE)
   set_target_properties(quackulous-renderer-opengl1 PROPERTIES
     OUTPUT_NAME "renderer_opengl1_${QUACK_ARCH_STRING}"
     RUNTIME_OUTPUT_DIRECTORY "${QUACK_RUNTIME_ROOT}/$<CONFIG>"
@@ -310,6 +314,7 @@ if(QUACK_BUILD_CLIENT AND QUACK_BUILD_RENDERER_OPENGL2)
   target_link_libraries(quackulous-renderer-opengl2 PRIVATE
     SDL2::SDL2
     JPEG::JPEG
+    Freetype::Freetype
     gdi32
     ole32
     opengl32
@@ -317,7 +322,7 @@ if(QUACK_BUILD_CLIENT AND QUACK_BUILD_RENDERER_OPENGL2)
     winmm
     ws2_32
   )
-  target_compile_definitions(quackulous-renderer-opengl2 PRIVATE RENDERER_OPENGL2)
+  target_compile_definitions(quackulous-renderer-opengl2 PRIVATE RENDERER_OPENGL2 BUILD_FREETYPE)
   set_target_properties(quackulous-renderer-opengl2 PROPERTIES
     OUTPUT_NAME "renderer_opengl2_${QUACK_ARCH_STRING}"
     RUNTIME_OUTPUT_DIRECTORY "${QUACK_RUNTIME_ROOT}/$<CONFIG>"

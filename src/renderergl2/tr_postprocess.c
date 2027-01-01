@@ -90,7 +90,134 @@ void RB_ToneMap(FBO_t *hdrFbo, ivec4_t hdrBox, FBO_t *ldrFbo, ivec4_t ldrBox, in
 	else
 		GL_BindToTMU(tr.fixedLevelsImage, TB_LEVELSMAP);
 
+	{
+		vec4_t bloomParams;
+		image_t *bloomImg = (r_bloom->integer && tr.bloomImage[0]) ? tr.bloomImage[0] : tr.whiteImage;
+		GL_BindToTMU(bloomImg, TB_BLOOMMAP);
+		VectorSet4(bloomParams, r_bloomThreshold->value, r_bloomThreshold->value * 0.5f,
+			(r_bloom->integer && tr.bloomImage[0]) ? r_bloomIntensity->value : 0.0f, 1.0f);
+		GLSL_BindProgram(&tr.tonemapShader);
+		GLSL_SetUniformVec4(&tr.tonemapShader, UNIFORM_BLOOMPARAMS, bloomParams);
+	}
+
 	FBO_Blit(hdrFbo, hdrBox, NULL, ldrFbo, ldrBox, &tr.tonemapShader, color, 0);
+}
+
+void RB_Bloom(FBO_t *hdrFbo, ivec4_t hdrBox)
+{
+	int i;
+	vec4_t bloomParams;
+	ivec4_t srcBox, dstBox;
+
+	if (!hdrFbo || !tr.bloomFbo[0] || !r_bloom->integer || r_bloomIntensity->value <= 0.0f)
+		return;
+
+	VectorSet4(bloomParams,
+		r_bloomThreshold->value,
+		r_bloomThreshold->value * 0.5f,
+		r_bloomIntensity->value,
+		1.0f);
+
+	// Downsample pass 0: prefilter + Karis average from HDR scene buffer
+	VectorSet4(dstBox, 0, 0, tr.bloomFbo[0]->width, tr.bloomFbo[0]->height);
+	GLSL_BindProgram(&tr.bloomDownsampleShader[0]);
+	GLSL_SetUniformVec4(&tr.bloomDownsampleShader[0], UNIFORM_BLOOMPARAMS, bloomParams);
+	FBO_Blit(hdrFbo, hdrBox, NULL, tr.bloomFbo[0], dstBox, &tr.bloomDownsampleShader[0], NULL, 0);
+
+	// Downsample passes 1..BLOOM_MIPS-1
+	GLSL_BindProgram(&tr.bloomDownsampleShader[1]);
+	GLSL_SetUniformVec4(&tr.bloomDownsampleShader[1], UNIFORM_BLOOMPARAMS, bloomParams);
+	for (i = 1; i < BLOOM_MIPS; i++)
+	{
+		if (!tr.bloomFbo[i] || !tr.bloomFbo[i - 1])
+			break;
+		VectorSet4(srcBox, 0, 0, tr.bloomFbo[i - 1]->width, tr.bloomFbo[i - 1]->height);
+		VectorSet4(dstBox, 0, 0, tr.bloomFbo[i]->width, tr.bloomFbo[i]->height);
+		FBO_Blit(tr.bloomFbo[i - 1], srcBox, NULL, tr.bloomFbo[i], dstBox, &tr.bloomDownsampleShader[1], NULL, 0);
+	}
+
+	// Upsample passes (additive 3x3 tent filter) back to mip 0
+	GLSL_BindProgram(&tr.bloomUpsampleShader);
+	GLSL_SetUniformVec4(&tr.bloomUpsampleShader, UNIFORM_BLOOMPARAMS, bloomParams);
+	for (i = BLOOM_MIPS - 2; i >= 0; i--)
+	{
+		if (!tr.bloomFbo[i] || !tr.bloomFbo[i + 1])
+			continue;
+		VectorSet4(srcBox, 0, 0, tr.bloomFbo[i + 1]->width, tr.bloomFbo[i + 1]->height);
+		VectorSet4(dstBox, 0, 0, tr.bloomFbo[i]->width, tr.bloomFbo[i]->height);
+		FBO_Blit(tr.bloomFbo[i + 1], srcBox, NULL, tr.bloomFbo[i], dstBox, &tr.bloomUpsampleShader, NULL, GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE);
+	}
+}
+
+void RB_AtmoFog(FBO_t *dstFbo, ivec4_t dstBox)
+{
+	vec4_t quadVerts[4];
+	vec2_t texCoords[4];
+	vec4_t viewInfo, fogParams, fogColor;
+	vec3_t viewVector;
+	float zmax, ymax, xmax;
+	FBO_t *oldFbo = glState.currentFBO;
+
+	if (!dstFbo || !tr.renderDepthImage || !r_atmoFog->integer || r_atmoFogDensity->value <= 0.0f)
+		return;
+
+	FBO_Bind(dstFbo);
+	qglViewport(dstBox[0], dstBox[1], dstBox[2], dstBox[3]);
+	qglScissor(dstBox[0], dstBox[1], dstBox[2], dstBox[3]);
+
+	VectorSet4(quadVerts[0], -1.0f,  1.0f, 0.0f, 1.0f);
+	VectorSet4(quadVerts[1],  1.0f,  1.0f, 0.0f, 1.0f);
+	VectorSet4(quadVerts[2],  1.0f, -1.0f, 0.0f, 1.0f);
+	VectorSet4(quadVerts[3], -1.0f, -1.0f, 0.0f, 1.0f);
+
+	texCoords[0][0] = 0.0f; texCoords[0][1] = 1.0f;
+	texCoords[1][0] = 1.0f; texCoords[1][1] = 1.0f;
+	texCoords[2][0] = 1.0f; texCoords[2][1] = 0.0f;
+	texCoords[3][0] = 0.0f; texCoords[3][1] = 0.0f;
+
+	GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA);
+	GLSL_BindProgram(&tr.atmoFogShader);
+	GL_BindToTMU(tr.renderDepthImage, TB_COLORMAP);
+
+	zmax = backEnd.viewParms.zFar;
+	ymax = zmax * tan(backEnd.viewParms.fovY * (float)M_PI / 360.0f);
+	xmax = zmax * tan(backEnd.viewParms.fovX * (float)M_PI / 360.0f);
+
+	GLSL_SetUniformVec3(&tr.atmoFogShader, UNIFORM_VIEWORIGIN, backEnd.refdef.vieworg);
+	VectorScale(backEnd.refdef.viewaxis[0], zmax, viewVector);
+	GLSL_SetUniformVec3(&tr.atmoFogShader, UNIFORM_VIEWFORWARD, viewVector);
+	VectorScale(backEnd.refdef.viewaxis[1], xmax, viewVector);
+	GLSL_SetUniformVec3(&tr.atmoFogShader, UNIFORM_VIEWLEFT, viewVector);
+	VectorScale(backEnd.refdef.viewaxis[2], ymax, viewVector);
+	GLSL_SetUniformVec3(&tr.atmoFogShader, UNIFORM_VIEWUP, viewVector);
+
+	VectorSet4(viewInfo, zmax / MAX(r_znear->value, 0.001f), zmax, 0.0f, 0.0f);
+	GLSL_SetUniformVec4(&tr.atmoFogShader, UNIFORM_VIEWINFO, viewInfo);
+
+	VectorSet4(fogParams,
+		r_atmoFogDensity->value,
+		r_atmoFogStart->value,
+		r_atmoFogMax->value,
+		r_atmoFogHeightFalloff->value);
+	GLSL_SetUniformVec4(&tr.atmoFogShader, UNIFORM_ATMOFOGPARAMS, fogParams);
+
+	if (tr.sunShadows)
+	{
+		VectorSet4(fogColor,
+			CLAMP(backEnd.refdef.sunCol[0] * 0.08f + 0.05f, 0.02f, 0.35f),
+			CLAMP(backEnd.refdef.sunCol[1] * 0.08f + 0.07f, 0.03f, 0.38f),
+			CLAMP(backEnd.refdef.sunCol[2] * 0.08f + 0.11f, 0.05f, 0.45f),
+			backEnd.refdef.vieworg[2] - 128.0f);
+	}
+	else
+	{
+		VectorSet4(fogColor, 0.06f, 0.09f, 0.13f, backEnd.refdef.vieworg[2] - 128.0f);
+	}
+	GLSL_SetUniformVec4(&tr.atmoFogShader, UNIFORM_ATMOFOGCOLOR, fogColor);
+
+	RB_InstantQuad2(quadVerts, texCoords);
+
+	FBO_Bind(oldFbo);
 }
 
 /*

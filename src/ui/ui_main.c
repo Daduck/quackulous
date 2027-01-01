@@ -2793,6 +2793,16 @@ static void UI_Update( const char *name )
         trap_Cvar_SetValue( "cg_shadows", 1 );
         trap_Cvar_SetValue( "cg_bounceParticles", 1 );
         trap_Cvar_Set( "r_texturemode", "GL_LINEAR_MIPMAP_LINEAR" );
+        trap_Cvar_SetValue( "r_ext_framebuffer_multisample", 4 );
+        trap_Cvar_SetValue( "r_ext_max_anisotropy", 16 );
+        trap_Cvar_SetValue( "r_hdr", 1 );
+        trap_Cvar_SetValue( "r_toneMap", 1 );
+        trap_Cvar_SetValue( "r_bloom", 1 );
+        trap_Cvar_SetValue( "r_ssao", 1 );
+        trap_Cvar_SetValue( "r_sunShadows", 1 );
+        trap_Cvar_SetValue( "r_shadowMapSize", 2048 );
+        trap_Cvar_SetValue( "r_dlightMode", 1 );
+        trap_Cvar_SetValue( "r_atmoFog", 1 );
         break;
 
       case 1: // normal
@@ -2808,6 +2818,16 @@ static void UI_Update( const char *name )
         trap_Cvar_Set( "r_texturemode", "GL_LINEAR_MIPMAP_LINEAR" );
         trap_Cvar_SetValue( "cg_shadows", 0 );
         trap_Cvar_SetValue( "cg_bounceParticles", 0 );
+        trap_Cvar_SetValue( "r_ext_framebuffer_multisample", 2 );
+        trap_Cvar_SetValue( "r_ext_max_anisotropy", 8 );
+        trap_Cvar_SetValue( "r_hdr", 1 );
+        trap_Cvar_SetValue( "r_toneMap", 1 );
+        trap_Cvar_SetValue( "r_bloom", 1 );
+        trap_Cvar_SetValue( "r_ssao", 0 );
+        trap_Cvar_SetValue( "r_sunShadows", 1 );
+        trap_Cvar_SetValue( "r_shadowMapSize", 1024 );
+        trap_Cvar_SetValue( "r_dlightMode", 1 );
+        trap_Cvar_SetValue( "r_atmoFog", 1 );
         break;
 
       case 2: // fast
@@ -2823,6 +2843,15 @@ static void UI_Update( const char *name )
         trap_Cvar_SetValue( "r_inGameVideo", 0 );
         trap_Cvar_SetValue( "cg_bounceParticles", 0 );
         trap_Cvar_Set( "r_texturemode", "GL_LINEAR_MIPMAP_NEAREST" );
+        trap_Cvar_SetValue( "r_ext_framebuffer_multisample", 0 );
+        trap_Cvar_SetValue( "r_ext_max_anisotropy", 4 );
+        trap_Cvar_SetValue( "r_hdr", 0 );
+        trap_Cvar_SetValue( "r_toneMap", 0 );
+        trap_Cvar_SetValue( "r_bloom", 0 );
+        trap_Cvar_SetValue( "r_ssao", 0 );
+        trap_Cvar_SetValue( "r_sunShadows", 0 );
+        trap_Cvar_SetValue( "r_dlightMode", 0 );
+        trap_Cvar_SetValue( "r_atmoFog", 0 );
         break;
 
       case 3: // fastest
@@ -2838,6 +2867,15 @@ static void UI_Update( const char *name )
         trap_Cvar_SetValue( "r_inGameVideo", 0 );
         trap_Cvar_SetValue( "cg_bounceParticles", 0 );
         trap_Cvar_Set( "r_texturemode", "GL_LINEAR_MIPMAP_NEAREST" );
+        trap_Cvar_SetValue( "r_ext_framebuffer_multisample", 0 );
+        trap_Cvar_SetValue( "r_ext_max_anisotropy", 1 );
+        trap_Cvar_SetValue( "r_hdr", 0 );
+        trap_Cvar_SetValue( "r_toneMap", 0 );
+        trap_Cvar_SetValue( "r_bloom", 0 );
+        trap_Cvar_SetValue( "r_ssao", 0 );
+        trap_Cvar_SetValue( "r_sunShadows", 0 );
+        trap_Cvar_SetValue( "r_dlightMode", 0 );
+        trap_Cvar_SetValue( "r_atmoFog", 0 );
         break;
     }
   }
@@ -3754,6 +3792,72 @@ static const char *UI_FeederItemText( int feederID, int index, int column, qhand
 }
 
 
+static qhandle_t UI_IconForMenuItem( const menuItem_t *mi )
+{
+  const char *iconPath = NULL;
+
+  if( !mi )
+    return 0;
+
+  if( mi->type == INFOTYPE_WEAPON )
+  {
+    switch( mi->v.weapon )
+    {
+      case WP_BLASTER:        iconPath = "icons/iconw_blaster"; break;
+      case WP_MACHINEGUN:     iconPath = "icons/iconw_rifle"; break;
+      case WP_PAIN_SAW:       iconPath = "icons/iconw_saw"; break;
+      case WP_SHOTGUN:        iconPath = "icons/iconw_sgun"; break;
+      case WP_LAS_GUN:        iconPath = "icons/iconw_lasgun"; break;
+      case WP_MASS_DRIVER:    iconPath = "icons/iconw_driver"; break;
+      case WP_CHAINGUN:       iconPath = "icons/iconw_chaingun"; break;
+      case WP_FLAMER:         iconPath = "icons/iconw_flamer"; break;
+      case WP_PULSE_RIFLE:    iconPath = "icons/iconw_pulse"; break;
+      case WP_LUCIFER_CANNON: iconPath = "icons/iconw_lucifer"; break;
+      case WP_GRENADE:        iconPath = "icons/iconw_nade"; break;
+      case WP_HBUILD:         iconPath = "icons/iconw_construct"; break;
+      default:                break;
+    }
+  }
+  else if( mi->type == INFOTYPE_UPGRADE )
+  {
+    switch( mi->v.upgrade )
+    {
+      case UP_LIGHTARMOUR:    iconPath = "icons/iconu_larmour"; break;
+      case UP_HELMET:         iconPath = "icons/iconu_helmet"; break;
+      case UP_MEDKIT:         iconPath = "ui/assets/neutral/cross_medkit"; break;
+      case UP_BATTPACK:       iconPath = "icons/iconu_battpack"; break;
+      case UP_JETPACK:        iconPath = "icons/iconu_jetpack"; break;
+      case UP_BATTLESUIT:     iconPath = "icons/iconu_bsuit"; break;
+      case UP_AMMO:           iconPath = "icons/iconw_rifle"; break;
+      default:                break;
+    }
+  }
+  else if( mi->type == INFOTYPE_CLASS )
+  {
+    switch( mi->v.pclass )
+    {
+      case PCL_ALIEN_BUILDER0:
+      case PCL_ALIEN_BUILDER0_UPG: iconPath = "icons/icona_builder"; break;
+      case PCL_ALIEN_LEVEL0:       iconPath = "icons/icona_lev0"; break;
+      case PCL_ALIEN_LEVEL1:
+      case PCL_ALIEN_LEVEL1_UPG:   iconPath = "icons/icona_lev1"; break;
+      case PCL_ALIEN_LEVEL2:
+      case PCL_ALIEN_LEVEL2_UPG:   iconPath = "icons/icona_lev2"; break;
+      case PCL_ALIEN_LEVEL3:
+      case PCL_ALIEN_LEVEL3_UPG:   iconPath = "icons/icona_lev3"; break;
+      case PCL_ALIEN_LEVEL4:       iconPath = "icons/icona_lev4"; break;
+      default:                     break;
+    }
+  }
+  else if( mi->type == INFOTYPE_BUILDABLE )
+  {
+    iconPath = ( BG_Buildable( mi->v.buildable )->team == TEAM_ALIENS ) ?
+      "icons/icona_builder" : "icons/iconw_construct";
+  }
+
+  return iconPath ? trap_R_RegisterShaderNoMip( iconPath ) : 0;
+}
+
 static qhandle_t UI_FeederItemImage( int feederID, int index )
 {
   if( feederID == FEEDER_MAPS )
@@ -3770,6 +3874,20 @@ static qhandle_t UI_FeederItemImage( int feederID, int index )
       return uiInfo.mapList[index].levelShot;
     }
   }
+  else if( feederID == FEEDER_TREMHUMANITEMS && index >= 0 && index < uiInfo.humanItemCount )
+    return UI_IconForMenuItem( &uiInfo.humanItemList[ index ] );
+  else if( feederID == FEEDER_TREMHUMANARMOURYBUY && index >= 0 && index < uiInfo.humanArmouryBuyCount )
+    return UI_IconForMenuItem( &uiInfo.humanArmouryBuyList[ index ] );
+  else if( feederID == FEEDER_TREMHUMANARMOURYSELL && index >= 0 && index < uiInfo.humanArmourySellCount )
+    return UI_IconForMenuItem( &uiInfo.humanArmourySellList[ index ] );
+  else if( feederID == FEEDER_TREMALIENCLASSES && index >= 0 && index < uiInfo.alienClassCount )
+    return UI_IconForMenuItem( &uiInfo.alienClassList[ index ] );
+  else if( feederID == FEEDER_TREMALIENUPGRADE && index >= 0 && index < uiInfo.alienUpgradeCount )
+    return UI_IconForMenuItem( &uiInfo.alienUpgradeList[ index ] );
+  else if( feederID == FEEDER_TREMALIENBUILD && index >= 0 && index < uiInfo.alienBuildCount )
+    return UI_IconForMenuItem( &uiInfo.alienBuildList[ index ] );
+  else if( feederID == FEEDER_TREMHUMANBUILD && index >= 0 && index < uiInfo.humanBuildCount )
+    return UI_IconForMenuItem( &uiInfo.humanBuildList[ index ] );
 
   return 0;
 }
@@ -4016,16 +4134,11 @@ void UI_Init( qboolean inGameLoad )
   // cache redundant calulations
   trap_GetGlconfig( &uiInfo.uiDC.glconfig );
 
-  // for 640x480 virtualized screen
-  {
-    float scaleX = uiInfo.uiDC.glconfig.vidWidth * ( 1.0f / 640.0f );
-    float scaleY = uiInfo.uiDC.glconfig.vidHeight * ( 1.0f / 480.0f );
-    float scale = (scaleX < scaleY) ? scaleX : scaleY;
-    uiInfo.uiDC.yscale = scale;
-    uiInfo.uiDC.xscale = scale;
-    uiInfo.uiDC.xoffset = (uiInfo.uiDC.glconfig.vidWidth - 640.0f * scale) / 2.0f;
-    uiInfo.uiDC.yoffset = (uiInfo.uiDC.glconfig.vidHeight - 480.0f * scale) / 2.0f;
-  }
+  // for 640x480 virtualized screen (full widescreen canvas; aspectScale provides square pixels)
+  uiInfo.uiDC.xscale = uiInfo.uiDC.glconfig.vidWidth * ( 1.0f / 640.0f );
+  uiInfo.uiDC.yscale = uiInfo.uiDC.glconfig.vidHeight * ( 1.0f / 480.0f );
+  uiInfo.uiDC.xoffset = 0.0f;
+  uiInfo.uiDC.yoffset = 0.0f;
 
   // wide screen
   uiInfo.uiDC.aspectScale = ( ( 640.0f * uiInfo.uiDC.glconfig.vidHeight ) /

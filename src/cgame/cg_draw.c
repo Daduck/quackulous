@@ -2435,10 +2435,22 @@ CG_DrawTutorial
 static void CG_DrawTutorial( rectDef_t *rect, float text_x, float text_y, vec4_t color,
                             float scale, int textalign, int textvalign, int textStyle )
 {
+  vec4_t bgColor = { 0.0f, 0.0f, 0.0f, 0.45f };
+  vec4_t textColor;
+  const char *text;
+
   if( !cg_tutorial.integer )
     return;
 
-  UI_DrawTextBlock( rect, text_x, text_y, color, scale, textalign, textvalign, textStyle, CG_TutorialText( ) );
+  text = CG_TutorialText( );
+  if( !text || !text[ 0 ] )
+    return;
+
+  CG_FillRect( rect->x - 4.0f, rect->y - 2.0f, rect->w + 8.0f, rect->h + 4.0f, bgColor );
+  Vector4Copy( color, textColor );
+  if( textColor[ 3 ] < 0.85f )
+    textColor[ 3 ] = 0.85f;
+  UI_DrawTextBlock( rect, text_x, text_y, textColor, scale, textalign, textvalign, textStyle, text );
 }
 
 /*
@@ -2572,6 +2584,70 @@ static void CG_DrawCrosshair( rectDef_t *rect, vec4_t color )
     trap_R_SetColor( color );
     CG_DrawPic( x, y, w, h, hShader );
     trap_R_SetColor( NULL );
+  }
+
+  // Hitmarker confirmation ticks around crosshair center
+  if( cg_hitMarker.integer && cg.hitMarkerTime > 0 )
+  {
+    int elapsed = cg.time - cg.hitMarkerTime;
+    if( elapsed >= 0 && elapsed < 220 )
+    {
+      float alpha = 1.0f - (float)elapsed / 220.0f;
+      vec4_t hmCol;
+      float cx = rect->x + ( rect->w * 0.5f );
+      float cy = rect->y + ( rect->h * 0.5f );
+      float g = 5.0f;
+      float l = 5.0f;
+      float t = 1.5f;
+
+      if( cg.hitMarkerKill )
+      {
+        hmCol[ 0 ] = 1.0f; hmCol[ 1 ] = 0.25f; hmCol[ 2 ] = 0.1f; hmCol[ 3 ] = alpha;
+      }
+      else
+      {
+        hmCol[ 0 ] = 1.0f; hmCol[ 1 ] = 1.0f; hmCol[ 2 ] = 1.0f; hmCol[ 3 ] = alpha;
+      }
+
+      // Four crisp ticks around reticle center
+      CG_FillRect( cx - ( g + l ) * cgDC.aspectScale, cy - t * 0.5f, l * cgDC.aspectScale, t, hmCol );
+      CG_FillRect( cx + g * cgDC.aspectScale, cy - t * 0.5f, l * cgDC.aspectScale, t, hmCol );
+      CG_FillRect( cx - t * 0.5f * cgDC.aspectScale, cy - ( g + l ), t * cgDC.aspectScale, l, hmCol );
+      CG_FillRect( cx - t * 0.5f * cgDC.aspectScale, cy + g, t * cgDC.aspectScale, l, hmCol );
+    }
+  }
+
+  // Directional damage indicator bars driven by cg.damageX / cg.damageY
+  if( cg.damageTime > 0 && ( cg.damageX != 0.0f || cg.damageY != 0.0f ) )
+  {
+    int elapsed = cg.time - cg.damageTime;
+    if( elapsed >= 0 && elapsed < 600 )
+    {
+      float alpha = ( 1.0f - (float)elapsed / 600.0f ) * 0.85f;
+      vec4_t dCol;
+      float cx = rect->x + ( rect->w * 0.5f );
+      float cy = rect->y + ( rect->h * 0.5f );
+      float r = 28.0f;
+
+      if( cg.snap->ps.stats[ STAT_TEAM ] == TEAM_ALIENS )
+      {
+        dCol[ 0 ] = 0.35f; dCol[ 1 ] = 1.0f; dCol[ 2 ] = 0.35f; dCol[ 3 ] = alpha;
+      }
+      else
+      {
+        dCol[ 0 ] = 1.0f; dCol[ 1 ] = 0.15f; dCol[ 2 ] = 0.1f; dCol[ 3 ] = alpha;
+      }
+
+      if( cg.damageX < -0.2f )
+        CG_FillRect( cx - r * cgDC.aspectScale, cy - 14.0f, 3.0f * cgDC.aspectScale, 28.0f, dCol );
+      else if( cg.damageX > 0.2f )
+        CG_FillRect( cx + ( r - 3.0f ) * cgDC.aspectScale, cy - 14.0f, 3.0f * cgDC.aspectScale, 28.0f, dCol );
+
+      if( cg.damageY > 0.2f )
+        CG_FillRect( cx - 14.0f * cgDC.aspectScale, cy - r, 28.0f * cgDC.aspectScale, 3.0f, dCol );
+      else if( cg.damageY < -0.2f )
+        CG_FillRect( cx - 14.0f * cgDC.aspectScale, cy + ( r - 3.0f ), 28.0f * cgDC.aspectScale, 3.0f, dCol );
+    }
   }
 }
 
@@ -3398,6 +3474,95 @@ static void CG_DrawWarmup( void )
 
 //==================================================================================
 
+static void CG_DrawMatchBar( void )
+{
+  char text[ 64 ];
+  int elapsedSec, mins, secs;
+  float tw, bw = 132.0f * cgDC.aspectScale, bh = 16.0f;
+  float bx = 320.0f - ( bw * 0.5f ), by = 6.0f;
+  vec4_t bg = { 0.0f, 0.0f, 0.0f, 0.48f };
+  vec4_t border = { 0.5f, 0.65f, 0.75f, 0.35f };
+  vec4_t fg = { 0.92f, 0.96f, 1.0f, 0.92f };
+
+  if( !cg_drawMatchBar.integer )
+    return;
+
+  elapsedSec = ( cg.time - cgs.levelStartTime ) / 1000;
+  if( elapsedSec < 0 )
+    elapsedSec = 0;
+  mins = elapsedSec / 60;
+  secs = elapsedSec % 60;
+
+  Com_sprintf( text, (int)sizeof( text ), "^5H:S%d^7  %02d:%02d  ^1A:S%d",
+               cgs.humanStage + 1, mins, secs, cgs.alienStage + 1 );
+
+  CG_FillRect( bx, by, bw, bh, bg );
+  CG_DrawRect( bx, by, bw, bh, 0.75f, border );
+  tw = UI_Text_Width( text, 0.22f );
+  UI_Text_Paint( 320.0f - tw * 0.5f, by + 11.5f, 0.22f, fg, text, 0, 0, ITEM_TEXTSTYLE_SHADOWED );
+}
+
+static void CG_DrawKillFeed( void )
+{
+  int i, shown = 0;
+  float y = 14.0f;
+  const float rowH = 15.0f;
+
+  if( !cg_drawKillFeed.integer )
+    return;
+
+  for( i = 0; i < MAX_KILL_FEED; i++ )
+  {
+    int idx = ( cg.killFeedIndex - 1 - i + MAX_KILL_FEED * 16 ) % MAX_KILL_FEED;
+    killFeedEntry_t *e = &cg.killFeed[ idx ];
+    int age;
+    float alpha, aW, tW, iconW, totalW, rx;
+    vec4_t bg, aCol, tCol;
+
+    if( e->time <= 0 )
+      continue;
+
+    age = cg.time - e->time;
+    if( age < 0 || age > 5500 )
+      continue;
+
+    alpha = ( age > 4500 ) ? ( 1.0f - (float)( age - 4500 ) / 1000.0f ) : 1.0f;
+    aW = UI_Text_Width( e->attackerName, 0.20f );
+    tW = UI_Text_Width( e->targetName, 0.20f );
+    iconW = ( e->icon > 0 ) ? ( 14.0f * cgDC.aspectScale ) : ( 8.0f * cgDC.aspectScale );
+    totalW = aW + iconW + tW + 18.0f * cgDC.aspectScale;
+    rx = 632.0f - totalW;
+
+    bg[ 0 ] = 0.0f; bg[ 1 ] = 0.0f; bg[ 2 ] = 0.0f; bg[ 3 ] = 0.52f * alpha;
+    CG_FillRect( rx, y, totalW, rowH, bg );
+
+    if( e->attackerTeam == TEAM_HUMANS ) { aCol[0]=0.25f; aCol[1]=0.85f; aCol[2]=1.0f; }
+    else if( e->attackerTeam == TEAM_ALIENS ) { aCol[0]=1.0f; aCol[1]=0.35f; aCol[2]=0.25f; }
+    else { aCol[0]=0.9f; aCol[1]=0.9f; aCol[2]=0.9f; }
+    aCol[3] = alpha;
+
+    if( e->targetTeam == TEAM_HUMANS ) { tCol[0]=0.25f; tCol[1]=0.85f; tCol[2]=1.0f; }
+    else if( e->targetTeam == TEAM_ALIENS ) { tCol[0]=1.0f; tCol[1]=0.35f; tCol[2]=0.25f; }
+    else { tCol[0]=0.9f; tCol[1]=0.9f; tCol[2]=0.9f; }
+    tCol[3] = alpha;
+
+    UI_Text_Paint( rx + 5.0f * cgDC.aspectScale, y + 10.5f, 0.20f, aCol, e->attackerName, 0, 0, ITEM_TEXTSTYLE_SHADOWED );
+    if( e->icon > 0 )
+    {
+      vec4_t ic = { 1.0f, 1.0f, 1.0f, alpha };
+      trap_R_SetColor( ic );
+      CG_DrawPic( rx + aW + 8.0f * cgDC.aspectScale, y + 2.0f, 11.0f * cgDC.aspectScale, 11.0f, e->icon );
+      trap_R_SetColor( NULL );
+    }
+    UI_Text_Paint( rx + aW + iconW + 12.0f * cgDC.aspectScale, y + 10.5f, 0.20f, tCol, e->targetName, 0, 0, ITEM_TEXTSTYLE_SHADOWED );
+
+    y += rowH + 2.0f;
+    shown++;
+    if( shown >= MAX_KILL_FEED )
+      break;
+  }
+}
+
 /*
 =================
 CG_Draw2D
@@ -3446,6 +3611,8 @@ static void CG_Draw2D( void )
 
   CG_DrawVote( TEAM_NONE );
   CG_DrawVote( cg.predictedPlayerState.stats[ STAT_TEAM ] );
+  CG_DrawMatchBar( );
+  CG_DrawKillFeed( );
   CG_DrawWarmup( );
   CG_DrawQueue( );
 
@@ -3579,6 +3746,21 @@ static void CG_PainBlend( void )
   trap_R_DrawStretchPic( x, y, w, h, s1, t1, s2, t2, shader );
 
   trap_R_SetColor( NULL );
+
+  // Electric cyan edge flash when zapped by Tesla Generator or Marauder
+  if( cg.electrocutionTime > 0 )
+  {
+    int elapsed = cg.time - cg.electrocutionTime;
+    if( elapsed >= 0 && elapsed < 260 )
+    {
+      float pulse = ( 1.0f - (float)elapsed / 260.0f ) * ( 0.35f + 0.15f * sin( cg.time * 0.08f ) );
+      vec4_t elec = { 0.25f, 0.85f, 1.0f, pulse };
+      CG_FillRect( 0.0f, 0.0f, 18.0f, 480.0f, elec );
+      CG_FillRect( 622.0f, 0.0f, 18.0f, 480.0f, elec );
+      CG_FillRect( 0.0f, 0.0f, 640.0f, 12.0f, elec );
+      CG_FillRect( 0.0f, 468.0f, 640.0f, 12.0f, elec );
+    }
+  }
 }
 
 /*

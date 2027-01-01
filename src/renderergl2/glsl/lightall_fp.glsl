@@ -1,4 +1,5 @@
 uniform sampler2D u_DiffuseMap;
+uniform int       u_AlphaTest;
 
 #if defined(USE_LIGHTMAP)
 uniform sampler2D u_LightMap;
@@ -22,6 +23,10 @@ uniform sampler2D u_ShadowMap;
 
 #if defined(USE_CUBEMAP)
 uniform samplerCube u_CubeMap;
+#endif
+
+#if defined(USE_SSAO)
+uniform sampler2D u_SsaoMap;
 #endif
 
 #if defined(USE_NORMALMAP) || defined(USE_DELUXEMAP) || defined(USE_SPECULARMAP) || defined(USE_CUBEMAP)
@@ -153,7 +158,7 @@ vec3 CalcDiffuse(vec3 diffuseAlbedo, float NH, float EH, float roughness)
 #if defined(USE_BURLEY)
 	// modified from https://disney-animation.s3.amazonaws.com/library/s2012_pbs_disney_brdf_notes_v2.pdf
 	float fd90 = -0.5 + EH * EH * roughness;
-	float burley = 1.0 + fd90 * 0.04 / NH;
+	float burley = 1.0 + fd90 * 0.04 / max(NH, 0.0001);
 	burley *= burley;
 	return diffuseAlbedo * burley;
 #else
@@ -176,7 +181,7 @@ vec3 CalcSpecular(vec3 specular, float NH, float EH, float roughness)
 	float rrrr = rr*rr;
 	float d = (NH * NH) * (rrrr - 1.0) + 1.0;
 	float v = (EH * EH) * (roughness + 0.5);
-	return specular * (rrrr / (4.0 * d * d * v));
+	return specular * (rrrr / max(4.0 * d * d * v, 0.0001));
 }
 
 
@@ -240,7 +245,9 @@ void main()
   #if defined(RGBM_LIGHTMAP)
 	lightmapColor.rgb *= lightmapColor.a;
   #endif
-  #if defined(USE_PBR) && !defined(USE_FAST_LIGHT)
+  #if defined(USE_SRGB) && !defined(USE_FAST_LIGHT)
+	lightmapColor.rgb = pow(max(lightmapColor.rgb, vec3(0.0)), vec3(2.2));
+  #elif defined(USE_PBR) && !defined(USE_FAST_LIGHT)
 	lightmapColor.rgb *= lightmapColor.rgb;
   #endif
 	lightColor *= lightmapColor.rgb;
@@ -264,7 +271,7 @@ void main()
 	L += (texture2D(u_DeluxeMap, var_TexCoords.zw).xyz - vec3(0.5)) * u_EnableTextures.y;
   #endif
 	float sqrLightDist = dot(L, L);
-	L /= sqrt(sqrLightDist);
+	L *= inversesqrt(max(sqrLightDist, EPSILON));
 
   #if defined(USE_LIGHT_VECTOR)
 	attenuation  = CalcLightAttenuation(float(var_LightDir.w > 0.0), var_LightDir.w / sqrLightDist);
@@ -316,6 +323,9 @@ void main()
 
 	NL = clamp(dot(N, L), 0.0, 1.0);
 	NE = clamp(dot(N, E), 0.0, 1.0);
+	H = normalize(L + E);
+	EH = clamp(dot(E, H), 0.0, 1.0);
+	NH = clamp(dot(N, H), 0.0, 1.0);
 
   #if defined(USE_SPECULARMAP)
 	vec4 specular = texture2D(u_SpecularMap, texCoords);
@@ -324,18 +334,20 @@ void main()
   #endif
 	specular *= u_SpecularScale;
 
-  #if defined(USE_PBR)
+  #if defined(USE_PBR) && !defined(USE_SRGB)
 	diffuse.rgb *= diffuse.rgb;
   #endif
 
   #if defined(USE_PBR)
 	// diffuse rgb is base color
-	// specular red is gloss
-	// specular green is metallicness
-	float gloss = specular.r;
-	float metal = specular.g;
-	specular.rgb = metal * diffuse.rgb + vec3(0.04 - 0.04 * metal);
-	diffuse.rgb *= 1.0 - metal;
+	// specular red is AO, green is roughness, blue is metallic
+	float matAO = clamp(specular.r, 0.0, 1.0);
+	float roughness = clamp(specular.g, 0.04, 1.0);
+	float metal = clamp(specular.b, 0.0, 1.0);
+	vec3 baseColor = diffuse.rgb;
+	specular.rgb = mix(vec3(0.04), baseColor, metal);
+	diffuse.rgb = baseColor * (1.0 - metal);
+	ambientColor *= matAO;
   #else
 	// diffuse rgb is diffuse
 	// specular rgb is specular reflectance at normal incidence
@@ -346,17 +358,32 @@ void main()
 	diffuse.rgb *= vec3(1.0) - specular.rgb;
   #endif
 
-  #if defined(GLOSS_IS_GLOSS)
+  #if !defined(USE_PBR)
+    #if defined(GLOSS_IS_GLOSS)
 	float roughness = exp2(-3.0 * gloss);
-  #elif defined(GLOSS_IS_SMOOTHNESS)
+    #elif defined(GLOSS_IS_SMOOTHNESS)
 	float roughness = 1.0 - gloss;
-  #elif defined(GLOSS_IS_ROUGHNESS)
+    #elif defined(GLOSS_IS_ROUGHNESS)
 	float roughness = gloss;
-  #elif defined(GLOSS_IS_SHININESS)
+    #elif defined(GLOSS_IS_SHININESS)
 	float roughness = pow(2.0 / (8190.0 * gloss + 2.0), 0.25);
+    #endif
+  #endif
+
+  #if defined(USE_SSAO)
+	float ssao = texture2D(u_SsaoMap, gl_FragCoord.xy * r_FBufScale).r;
+	ambientColor *= ssao;
+    #if !defined(USE_LIGHT_VECTOR)
+	lightColor *= mix(1.0, ssao, 0.45);
+    #endif
   #endif
 
 	reflectance  = CalcDiffuse(diffuse.rgb, NH, EH, roughness);
+  #if defined(USE_LIGHT_VECTOR)
+	reflectance += CalcSpecular(specular.rgb, NH, EH, roughness);
+  #elif defined(USE_DELUXEMAP)
+	reflectance += CalcSpecular(specular.rgb, NH, EH, roughness) * u_EnableTextures.y;
+  #endif
 
 	gl_FragColor.rgb  = lightColor   * reflectance * (attenuation * NL);
 	gl_FragColor.rgb += ambientColor * diffuse.rgb;
@@ -377,7 +404,7 @@ void main()
 	//vec3 cubeLightDiffuse = max(textureCubeLod(u_CubeMap, N, 6.0).rgb, 0.5 / 255.0);
 	//cubeLightColor /= dot(cubeLightDiffuse, vec3(0.2125, 0.7154, 0.0721));
 
-    #if defined(USE_PBR)
+    #if defined(USE_PBR) && !defined(USE_SRGB)
 	cubeLightColor *= cubeLightColor;
     #endif
 
@@ -422,7 +449,7 @@ void main()
 	gl_FragColor.rgb += lightColor * reflectance * NL2;
   #endif
 
-  #if defined(USE_PBR)
+  #if defined(USE_PBR) && !defined(USE_SRGB)
 	gl_FragColor.rgb = sqrt(gl_FragColor.rgb);
   #endif
 
@@ -433,4 +460,17 @@ void main()
 #endif
 
 	gl_FragColor.a = diffuse.a * var_Color.a;
+
+	if (u_AlphaTest == 1)
+	{
+		if (gl_FragColor.a <= 0.0) discard;
+	}
+	else if (u_AlphaTest == 2)
+	{
+		if (gl_FragColor.a >= 0.5) discard;
+	}
+	else if (u_AlphaTest == 3)
+	{
+		if (gl_FragColor.a < 0.5) discard;
+	}
 }

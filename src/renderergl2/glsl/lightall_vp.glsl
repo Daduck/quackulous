@@ -219,14 +219,20 @@ void main()
   #else
 	var_ColorAmbient.rgb = u_AmbientLight * var_Color.rgb;
 	var_Color.rgb *= u_DirectedLight;
-    #if defined(USE_PBR)
+    #if defined(USE_SRGB)
+	var_ColorAmbient.rgb = pow(max(var_ColorAmbient.rgb, vec3(0.0)), vec3(2.2));
+    #elif defined(USE_PBR)
 	var_ColorAmbient.rgb *= var_ColorAmbient.rgb;
     #endif
   #endif
 #endif
 
-#if defined(USE_LIGHT) && !defined(USE_FAST_LIGHT) && defined(USE_PBR)
+#if defined(USE_LIGHT) && !defined(USE_FAST_LIGHT)
+  #if defined(USE_SRGB)
+	var_Color.rgb = pow(max(var_Color.rgb, vec3(0.0)), vec3(2.2));
+  #elif defined(USE_PBR)
 	var_Color.rgb *= var_Color.rgb;
+  #endif
 #endif
 
 #if defined(USE_PRIMARY_LIGHT) || defined(USE_SHADOWMAP)

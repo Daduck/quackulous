@@ -52,6 +52,12 @@ extern const char *fallbackShader_texturecolor_vp;
 extern const char *fallbackShader_texturecolor_fp;
 extern const char *fallbackShader_tonemap_vp;
 extern const char *fallbackShader_tonemap_fp;
+extern const char *fallbackShader_bloom_downsample_vp;
+extern const char *fallbackShader_bloom_downsample_fp;
+extern const char *fallbackShader_bloom_upsample_vp;
+extern const char *fallbackShader_bloom_upsample_fp;
+extern const char *fallbackShader_atmofog_vp;
+extern const char *fallbackShader_atmofog_fp;
 
 typedef struct uniformInfo_s
 {
@@ -100,6 +106,7 @@ static uniformInfo_t uniformsInfo[] =
 
 	{ "u_ColorGen",  GLSL_INT },
 	{ "u_AlphaGen",  GLSL_INT },
+	{ "u_AlphaTest", GLSL_INT },
 	{ "u_Color",     GLSL_VEC4 },
 	{ "u_BaseColor", GLSL_VEC4 },
 	{ "u_VertColor", GLSL_VEC4 },
@@ -146,6 +153,12 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_PrimaryLightRadius",  GLSL_FLOAT },
 
 	{ "u_CubeMapInfo", GLSL_VEC4 },
+
+	{ "u_BloomMap",      GLSL_INT },
+	{ "u_SsaoMap",       GLSL_INT },
+	{ "u_BloomParams",   GLSL_VEC4 },
+	{ "u_AtmoFogParams", GLSL_VEC4 },
+	{ "u_AtmoFogColor",  GLSL_VEC4 },
 };
 
 
@@ -902,6 +915,9 @@ void GLSL_InitGPUShaders(void)
 		if (i & GENERICDEF_USE_RGBAGEN)
 			Q_strcat(extradefines, 1024, "#define USE_RGBAGEN\n");
 
+		if (r_softParticles->integer)
+			Q_strcat(extradefines, 1024, "#define USE_SOFT_PARTICLES\n");
+
 		if (!GLSL_InitGPUShader(&tr.genericShader[i], "generic", attribs, qtrue, extradefines, qtrue, fallbackShader_generic_vp, fallbackShader_generic_fp))
 		{
 			ri.Error(ERR_FATAL, "Could not load generic shader!");
@@ -909,8 +925,9 @@ void GLSL_InitGPUShaders(void)
 
 		GLSL_InitUniforms(&tr.genericShader[i]);
 
-		GLSL_SetUniformInt(&tr.genericShader[i], UNIFORM_DIFFUSEMAP, TB_DIFFUSEMAP);
-		GLSL_SetUniformInt(&tr.genericShader[i], UNIFORM_LIGHTMAP,   TB_LIGHTMAP);
+		GLSL_SetUniformInt(&tr.genericShader[i], UNIFORM_DIFFUSEMAP,     TB_DIFFUSEMAP);
+		GLSL_SetUniformInt(&tr.genericShader[i], UNIFORM_LIGHTMAP,       TB_LIGHTMAP);
+		GLSL_SetUniformInt(&tr.genericShader[i], UNIFORM_SCREENDEPTHMAP, TB_SSAOMAP);
 
 		GLSL_FinishGPUShader(&tr.genericShader[i]);
 
@@ -1008,6 +1025,12 @@ void GLSL_InitGPUShaders(void)
 
 		if (r_hdr->integer && !glRefConfig.floatLightmap)
 			Q_strcat(extradefines, 1024, "#define RGBM_LIGHTMAP\n");
+
+		if (r_srgb->integer && r_hdr->integer)
+			Q_strcat(extradefines, 1024, "#define USE_SRGB\n");
+
+		if (r_ssao->integer)
+			Q_strcat(extradefines, 1024, "#define USE_SSAO\n");
 
 		if (lightType)
 		{
@@ -1119,6 +1142,7 @@ void GLSL_InitGPUShaders(void)
 		GLSL_SetUniformInt(&tr.lightallShader[i], UNIFORM_SPECULARMAP, TB_SPECULARMAP);
 		GLSL_SetUniformInt(&tr.lightallShader[i], UNIFORM_SHADOWMAP,   TB_SHADOWMAP);
 		GLSL_SetUniformInt(&tr.lightallShader[i], UNIFORM_CUBEMAP,     TB_CUBEMAP);
+		GLSL_SetUniformInt(&tr.lightallShader[i], UNIFORM_SSAOMAP,     TB_SSAOMAP);
 
 		GLSL_FinishGPUShader(&tr.lightallShader[i]);
 
@@ -1136,6 +1160,20 @@ void GLSL_InitGPUShaders(void)
 
 	GLSL_InitUniforms(&tr.shadowmapShader);
 	GLSL_FinishGPUShader(&tr.shadowmapShader);
+
+	numEtcShaders++;
+
+	attribs = ATTR_POSITION | ATTR_POSITION2 | ATTR_NORMAL | ATTR_NORMAL2 | ATTR_TEXCOORD;
+
+	Q_strncpyz(extradefines, "#define USE_DEPTH\n", (int)sizeof(extradefines));
+
+	if (!GLSL_InitGPUShader(&tr.shadowmapDepthShader, "shadowfill", attribs, qtrue, extradefines, qtrue, fallbackShader_shadowfill_vp, fallbackShader_shadowfill_fp))
+	{
+		ri.Error(ERR_FATAL, "Could not load shadowfill depth shader!");
+	}
+
+	GLSL_InitUniforms(&tr.shadowmapDepthShader);
+	GLSL_FinishGPUShader(&tr.shadowmapDepthShader);
 
 	numEtcShaders++;
 
@@ -1195,6 +1233,9 @@ void GLSL_InitGPUShaders(void)
 	attribs = ATTR_POSITION | ATTR_TEXCOORD;
 	extradefines[0] = '\0';
 
+	if (r_srgb->integer && r_hdr->integer)
+		Q_strcat(extradefines, 1024, "#define USE_SRGB\n");
+
 	if (!GLSL_InitGPUShader(&tr.tonemapShader, "tonemap", attribs, qtrue, extradefines, qtrue, fallbackShader_tonemap_vp, fallbackShader_tonemap_fp))
 	{
 		ri.Error(ERR_FATAL, "Could not load tonemap shader!");
@@ -1204,6 +1245,7 @@ void GLSL_InitGPUShaders(void)
 
 	GLSL_SetUniformInt(&tr.tonemapShader, UNIFORM_TEXTUREMAP, TB_COLORMAP);
 	GLSL_SetUniformInt(&tr.tonemapShader, UNIFORM_LEVELSMAP,  TB_LEVELSMAP);
+	GLSL_SetUniformInt(&tr.tonemapShader, UNIFORM_BLOOMMAP,   TB_BLOOMMAP);
 
 	GLSL_FinishGPUShader(&tr.tonemapShader);
 
@@ -1217,6 +1259,9 @@ void GLSL_InitGPUShaders(void)
 
 		if (!i)
 			Q_strcat(extradefines, 1024, "#define FIRST_PASS\n");
+
+		if (r_srgb->integer && r_hdr->integer)
+			Q_strcat(extradefines, 1024, "#define USE_SRGB\n");
 
 		if (!GLSL_InitGPUShader(&tr.calclevels4xShader[i], "calclevels4x", attribs, qtrue, extradefines, qtrue, fallbackShader_calclevels4x_vp, fallbackShader_calclevels4x_fp))
 		{
@@ -1314,6 +1359,54 @@ void GLSL_InitGPUShaders(void)
 		numEtcShaders++;
 	}
 
+	for (i = 0; i < 2; i++)
+	{
+		attribs = ATTR_POSITION | ATTR_TEXCOORD;
+		extradefines[0] = '\0';
+
+		if (!i)
+			Q_strcat(extradefines, 1024, "#define USE_PREFILTER\n");
+
+		if (!GLSL_InitGPUShader(&tr.bloomDownsampleShader[i], "bloom_downsample", attribs, qtrue, extradefines, qtrue, fallbackShader_bloom_downsample_vp, fallbackShader_bloom_downsample_fp))
+		{
+			ri.Error(ERR_FATAL, "Could not load bloom_downsample shader!");
+		}
+
+		GLSL_InitUniforms(&tr.bloomDownsampleShader[i]);
+		GLSL_SetUniformInt(&tr.bloomDownsampleShader[i], UNIFORM_TEXTUREMAP, TB_COLORMAP);
+		GLSL_FinishGPUShader(&tr.bloomDownsampleShader[i]);
+
+		numEtcShaders++;
+	}
+
+	attribs = ATTR_POSITION | ATTR_TEXCOORD;
+	extradefines[0] = '\0';
+
+	if (!GLSL_InitGPUShader(&tr.bloomUpsampleShader, "bloom_upsample", attribs, qtrue, extradefines, qtrue, fallbackShader_bloom_upsample_vp, fallbackShader_bloom_upsample_fp))
+	{
+		ri.Error(ERR_FATAL, "Could not load bloom_upsample shader!");
+	}
+
+	GLSL_InitUniforms(&tr.bloomUpsampleShader);
+	GLSL_SetUniformInt(&tr.bloomUpsampleShader, UNIFORM_TEXTUREMAP, TB_COLORMAP);
+	GLSL_FinishGPUShader(&tr.bloomUpsampleShader);
+
+	numEtcShaders++;
+
+	attribs = ATTR_POSITION | ATTR_TEXCOORD;
+	extradefines[0] = '\0';
+
+	if (!GLSL_InitGPUShader(&tr.atmoFogShader, "atmofog", attribs, qtrue, extradefines, qtrue, fallbackShader_atmofog_vp, fallbackShader_atmofog_fp))
+	{
+		ri.Error(ERR_FATAL, "Could not load atmofog shader!");
+	}
+
+	GLSL_InitUniforms(&tr.atmoFogShader);
+	GLSL_SetUniformInt(&tr.atmoFogShader, UNIFORM_SCREENDEPTHMAP, TB_COLORMAP);
+	GLSL_FinishGPUShader(&tr.atmoFogShader);
+
+	numEtcShaders++;
+
 #if 0
 	attribs = ATTR_POSITION | ATTR_TEXCOORD;
 	extradefines[0] = '\0';
@@ -1366,6 +1459,7 @@ void GLSL_ShutdownGPUShaders(void)
 		GLSL_DeleteGPUShader(&tr.lightallShader[i]);
 
 	GLSL_DeleteGPUShader(&tr.shadowmapShader);
+	GLSL_DeleteGPUShader(&tr.shadowmapDepthShader);
 	GLSL_DeleteGPUShader(&tr.pshadowShader);
 	GLSL_DeleteGPUShader(&tr.down4xShader);
 	GLSL_DeleteGPUShader(&tr.bokehShader);
@@ -1379,6 +1473,12 @@ void GLSL_ShutdownGPUShaders(void)
 
 	for ( i = 0; i < 4; i++)
 		GLSL_DeleteGPUShader(&tr.depthBlurShader[i]);
+
+	for ( i = 0; i < 2; i++)
+		GLSL_DeleteGPUShader(&tr.bloomDownsampleShader[i]);
+
+	GLSL_DeleteGPUShader(&tr.bloomUpsampleShader);
+	GLSL_DeleteGPUShader(&tr.atmoFogShader);
 }
 
 

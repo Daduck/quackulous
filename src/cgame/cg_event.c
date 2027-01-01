@@ -26,6 +26,59 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "cg_local.h"
 
+static void CG_AddKillFeedEntry( const char *attackerName, int attackerTeam,
+                                 const char *targetName, int targetTeam,
+                                 int mod )
+{
+  killFeedEntry_t *entry = &cg.killFeed[ cg.killFeedIndex % MAX_KILL_FEED ];
+  weapon_t wp = WP_NONE;
+
+  cg.killFeedIndex++;
+  Q_strncpyz( entry->attackerName, attackerName ? attackerName : "", (int)sizeof( entry->attackerName ) );
+  Q_strncpyz( entry->targetName, targetName ? targetName : "", (int)sizeof( entry->targetName ) );
+  entry->attackerTeam = attackerTeam;
+  entry->targetTeam = targetTeam;
+  entry->time = cg.time;
+
+  switch( mod )
+  {
+    case MOD_BLASTER:        wp = WP_BLASTER; break;
+    case MOD_MACHINEGUN:     wp = WP_MACHINEGUN; break;
+    case MOD_CHAINGUN:       wp = WP_CHAINGUN; break;
+    case MOD_SHOTGUN:        wp = WP_SHOTGUN; break;
+    case MOD_PRIFLE:         wp = WP_PULSE_RIFLE; break;
+    case MOD_MDRIVER:        wp = WP_MASS_DRIVER; break;
+    case MOD_LASGUN:         wp = WP_LAS_GUN; break;
+    case MOD_FLAMER:
+    case MOD_FLAMER_SPLASH:  wp = WP_FLAMER; break;
+    case MOD_LCANNON:
+    case MOD_LCANNON_SPLASH: wp = WP_LUCIFER_CANNON; break;
+    case MOD_PAINSAW:        wp = WP_PAIN_SAW; break;
+    case MOD_GRENADE:        wp = WP_GRENADE; break;
+    default:                 wp = WP_NONE; break;
+  }
+
+  entry->icon = ( wp > WP_NONE && wp < WP_NUM_WEAPONS ) ? cg_weapons[ wp ].weaponIcon : 0;
+}
+
+static void CG_GibPlayer( vec3_t origin, int team )
+{
+  qhandle_t ps = ( team == TEAM_ALIENS ) ? cgs.media.alienBuildableDestroyedPS :
+                                           cgs.media.humanBuildableDestroyedPS;
+  vec3_t up = { 0.0f, 0.0f, 1.0f };
+
+  if( ps )
+  {
+    particleSystem_t *partSystem = CG_SpawnNewParticleSystem( ps );
+    if( CG_IsParticleSystemValid( &partSystem ) )
+    {
+      CG_SetAttachmentPoint( &partSystem->attachment, origin );
+      CG_SetParticleSystemNormal( partSystem, up );
+      CG_AttachToPoint( &partSystem->attachment );
+    }
+  }
+}
+
 /*
 =============
 CG_Obituary
@@ -346,6 +399,14 @@ static void CG_Obituary( entityState_t *ent )
 
     if( message )
     {
+      CG_AddKillFeedEntry( attackerName,
+        ( attacker >= 0 && attacker < MAX_CLIENTS ) ? cgs.clientinfo[ attacker ].team : TEAM_NONE,
+        targetName, ci ? ci->team : TEAM_NONE, mod );
+      if( attacker == cg.snap->ps.clientNum && target != attacker && !teamKill )
+      {
+        cg.hitMarkerTime = cg.time;
+        cg.hitMarkerKill = qtrue;
+      }
       CG_Printf( "%s" S_COLOR_WHITE " %s %s%s" S_COLOR_WHITE "%s\n",
         targetName, message,
         ( teamKill ) ? S_COLOR_RED "TEAMMATE " S_COLOR_WHITE : "",
@@ -746,11 +807,19 @@ void CG_EntityEvent( centity_t *cent, vec3_t position )
       break;
 
     case EV_BUILD_CONSTRUCT:
-      //do something useful here
+      trap_R_AddLightToScene( position, 120.0f, 0.35f, 0.9f, 1.0f );
+      trap_S_StartSound( NULL, es->number, CHAN_AUTO, cgs.media.buildableRepairSound );
       break;
 
     case EV_BUILD_DESTROY:
-      //do something useful here
+      {
+        vec3_t up = { 0.0f, 0.0f, 1.0f };
+        if( es->modelindex > BA_NONE && es->modelindex < BA_NUM_BUILDABLES &&
+            BG_Buildable( es->modelindex )->team == TEAM_ALIENS )
+          CG_AlienBuildableExplosion( position, up );
+        else
+          CG_HumanBuildableExplosion( position, up );
+      }
       break;
 
     case EV_RPTUSE_SOUND:
@@ -794,6 +863,8 @@ void CG_EntityEvent( centity_t *cent, vec3_t position )
 
     case EV_TESLATRAIL:
       cent->currentState.weapon = WP_TESLAGEN;
+      if( es->clientNum == cg.snap->ps.clientNum )
+        cg.electrocutionTime = cg.time;
       {
         centity_t *source = &cg_entities[ es->generic1 ];
         centity_t *target = &cg_entities[ es->clientNum ];
@@ -869,7 +940,8 @@ void CG_EntityEvent( centity_t *cent, vec3_t position )
       break;
 
     case EV_GIB_PLAYER:
-      // no gibbing
+      CG_GibPlayer( position, ( es->clientNum >= 0 && es->clientNum < MAX_CLIENTS ) ?
+        cgs.clientinfo[ es->clientNum ].team : TEAM_ALIENS );
       break;
 
     case EV_STOPLOOPINGSOUND:

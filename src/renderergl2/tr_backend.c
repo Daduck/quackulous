@@ -265,41 +265,14 @@ void GL_State( unsigned long stateBits )
 	}
 
 	//
-	// alpha test
+	// alpha test (handled in fragment shaders via u_AlphaTest for OpenGL 3.3 Core Profile)
 	//
 	if ( diff & GLS_ATEST_BITS )
 	{
-		uint32_t oldState = glState.glStateBits & GLS_ATEST_BITS;
 		uint32_t newState = stateBits & GLS_ATEST_BITS;
-		uint32_t storedState = glState.storedGlState & GLS_ATEST_BITS;
 
-		if (oldState == 0)
-		{
-			qglEnable(GL_ALPHA_TEST);
-		}
-		else if (newState == 0)
-		{
-			qglDisable(GL_ALPHA_TEST);
-		}
-
-		if (newState != 0 && storedState != newState)
-		{
-			glState.storedGlState &= ~GLS_ATEST_BITS;
-			glState.storedGlState |= newState;
-
-			switch ( newState )
-			{
-			case GLS_ATEST_GT_0:
-				qglAlphaFunc( GL_GREATER, 0.0f );
-				break;
-			case GLS_ATEST_LT_80:
-				qglAlphaFunc( GL_LESS, 0.5f );
-				break;
-			case GLS_ATEST_GE_80:
-				qglAlphaFunc( GL_GEQUAL, 0.5f );
-				break;
-			}
-		}
+		glState.storedGlState &= ~GLS_ATEST_BITS;
+		glState.storedGlState |= newState;
 	}
 
 	glState.glStateBits = stateBits;
@@ -1101,10 +1074,12 @@ const void	*RB_DrawSurfs( const void *data ) {
 		{
 			vec4_t quadVerts[4];
 			vec2_t texCoords[4];
+			float tanHalfFovX = tan(backEnd.viewParms.fovX * (float)M_PI / 360.0f);
+			float tanHalfFovY = tan(backEnd.viewParms.fovY * (float)M_PI / 360.0f);
 
-			viewInfo[2] = 1.0f / ((float)(tr.quarterImage[0]->width)  * tan(backEnd.viewParms.fovX * (float)M_PI / 360.0f) * 2.0f);
-			viewInfo[3] = 1.0f / ((float)(tr.quarterImage[0]->height) * tan(backEnd.viewParms.fovY * (float)M_PI / 360.0f) * 2.0f);
-			viewInfo[3] *= (float)backEnd.viewParms.viewportHeight / (float)backEnd.viewParms.viewportWidth;
+			// Resolution-independent world-space UV scale for SSAO
+			viewInfo[2] = 0.5f / MAX(r_znear->value * tanHalfFovX, 0.0001f);
+			viewInfo[3] = 0.5f / MAX(r_znear->value * tanHalfFovY, 0.0001f);
 
 			FBO_Bind(tr.quarterFbo[0]);
 
@@ -1538,16 +1513,6 @@ const void *RB_PostProcess(const void *data)
 	dstBox[2] = backEnd.viewParms.viewportWidth;
 	dstBox[3] = backEnd.viewParms.viewportHeight;
 
-	if (r_ssao->integer)
-	{
-		srcBox[0] = backEnd.viewParms.viewportX      * tr.screenSsaoImage->width  / (float)glConfig.vidWidth;
-		srcBox[1] = backEnd.viewParms.viewportY      * tr.screenSsaoImage->height / (float)glConfig.vidHeight;
-		srcBox[2] = backEnd.viewParms.viewportWidth  * tr.screenSsaoImage->width  / (float)glConfig.vidWidth;
-		srcBox[3] = backEnd.viewParms.viewportHeight * tr.screenSsaoImage->height / (float)glConfig.vidHeight;
-
-		FBO_Blit(tr.screenSsaoFbo, srcBox, NULL, srcFbo, dstBox, NULL, NULL, GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO);
-	}
-
 	srcBox[0] = backEnd.viewParms.viewportX;
 	srcBox[1] = backEnd.viewParms.viewportY;
 	srcBox[2] = backEnd.viewParms.viewportWidth;
@@ -1555,6 +1520,16 @@ const void *RB_PostProcess(const void *data)
 
 	if (srcFbo)
 	{
+		if (r_atmoFog->integer && r_atmoFogDensity->value > 0.0f && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL))
+		{
+			RB_AtmoFog(srcFbo, srcBox);
+		}
+
+		if (r_hdr->integer && r_bloom->integer && tr.bloomFbo[0])
+		{
+			RB_Bloom(srcFbo, srcBox);
+		}
+
 		if (r_hdr->integer && (r_toneMap->integer || r_forceToneMap->integer))
 		{
 			autoExposure = r_autoExposure->integer || r_forceAutoExposure->integer;

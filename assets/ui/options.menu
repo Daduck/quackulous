@@ -6,7 +6,7 @@
 #define X             0
 #define Y             20
 #define W             250
-#define H             ((10*(ELEM_H+ELEM_GAP))+120)
+#define H             ((14*(ELEM_H+ELEM_GAP))+115)
 #define TOFF_X        (0-(W/2))
 #define ELEM_H        16
 #define ELEM_GAP      4
@@ -243,6 +243,79 @@
       text "Allow Auto Download:"
       cvar "cl_allowDownload"
       rect X (Y+(10*(ELEM_H+ELEM_GAP))) W ELEM_H
+      textalign ALIGN_RIGHT
+      textalignx TOFF_X
+      textvalign VALIGN_CENTER
+      textscale .25
+      forecolor 1 1 1 1
+      visible MENU_TRUE
+      action
+      {
+        play "sound/misc/menu1.wav";
+      }
+    }
+
+    itemDef
+    {
+      type ITEM_TYPE_MULTI
+      text "Renderer:"
+      cvar "cl_renderer"
+      cvarStrList { "OpenGL 2", "opengl2", "OpenGL 1", "opengl1" }
+      rect X (Y+(11*(ELEM_H+ELEM_GAP))) W ELEM_H
+      textalign ALIGN_RIGHT
+      textalignx TOFF_X
+      textvalign VALIGN_CENTER
+      textscale .25
+      forecolor 1 1 1 1
+      visible MENU_TRUE
+      action
+      {
+        play "sound/misc/menu1.wav";
+      }
+    }
+
+    itemDef
+    {
+      type ITEM_TYPE_YESNO
+      text "HDR Bloom:"
+      cvar "r_bloom"
+      rect X (Y+(12*(ELEM_H+ELEM_GAP))) W ELEM_H
+      textalign ALIGN_RIGHT
+      textalignx TOFF_X
+      textvalign VALIGN_CENTER
+      textscale .25
+      forecolor 1 1 1 1
+      visible MENU_TRUE
+      action
+      {
+        play "sound/misc/menu1.wav";
+      }
+    }
+
+    itemDef
+    {
+      type ITEM_TYPE_YESNO
+      text "Ambient Occlusion:"
+      cvar "r_ssao"
+      rect X (Y+(13*(ELEM_H+ELEM_GAP))) W ELEM_H
+      textalign ALIGN_RIGHT
+      textalignx TOFF_X
+      textvalign VALIGN_CENTER
+      textscale .25
+      forecolor 1 1 1 1
+      visible MENU_TRUE
+      action
+      {
+        play "sound/misc/menu1.wav";
+      }
+    }
+
+    itemDef
+    {
+      type ITEM_TYPE_YESNO
+      text "Sun Shadows:"
+      cvar "r_sunShadows"
+      rect X (Y+(14*(ELEM_H+ELEM_GAP))) W ELEM_H
       textalign ALIGN_RIGHT
       textalignx TOFF_X
       textvalign VALIGN_CENTER

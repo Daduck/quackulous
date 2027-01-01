@@ -686,6 +686,9 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 				{
 					if (r_genNormalMaps->integer)
 						flags |= IMGFLAG_GENNORMALMAP;
+
+					if (r_srgb->integer && r_hdr->integer && shader.lightmapIndex != LIGHTMAP_2D && stage->type != ST_SPECULARMAP)
+						flags |= IMGFLAG_SRGB;
 				}
 
 				stage->bundle[0].image[0] = R_FindImageFile( token, type, flags );
@@ -730,6 +733,9 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 			{
 				if (r_genNormalMaps->integer)
 					flags |= IMGFLAG_GENNORMALMAP;
+
+				if (r_srgb->integer && r_hdr->integer && shader.lightmapIndex != LIGHTMAP_2D && stage->type != ST_SPECULARMAP)
+					flags |= IMGFLAG_SRGB;
 			}
 
 
@@ -770,6 +776,9 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 
 					if (!shader.noPicMip)
 						flags |= IMGFLAG_PICMIP;
+
+					if (r_srgb->integer && r_hdr->integer && shader.lightmapIndex != LIGHTMAP_2D)
+						flags |= IMGFLAG_SRGB;
 
 					stage->bundle[0].image[num] = R_FindImageFile( token, IMGTYPE_COLORALPHA, flags );
 					if ( !stage->bundle[0].image[num] )
@@ -918,11 +927,38 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 				stage->type = ST_SPECULARMAP;
 				VectorSet4(stage->specularScale, 1.0f, 1.0f, 1.0f, 1.0f);
 			}
+			else if(!Q_stricmp(token, "emissiveMap") || !Q_stricmp(token, "glowMap"))
+			{
+				stage->type = ST_GLOWMAP;
+				if (stage->glowScale <= 0.0f)
+					stage->glowScale = 2.0f;
+				if (!(blendSrcBits | blendDstBits))
+				{
+					blendSrcBits = GLS_SRCBLEND_ONE;
+					blendDstBits = GLS_DSTBLEND_ONE;
+					if (!depthMaskExplicit)
+						depthMaskBits = 0;
+				}
+			}
 			else
 			{
 				ri.Printf(PRINT_WARNING, "WARNING: unknown stage parameter '%s' in shader '%s'\n", token, shader.name);
 				continue;
 			}
+		}
+		//
+		// glowScale <value>
+		//
+		else if (!Q_stricmp(token, "glowscale"))
+		{
+			token = COM_ParseExt(text, qfalse);
+			if (token[0] == 0)
+			{
+				ri.Printf(PRINT_WARNING, "WARNING: missing parameter for glowScale in shader '%s'\n", shader.name);
+				continue;
+			}
+
+			stage->glowScale = atof(token);
 		}
 		//
 		// specularReflectance <value>
@@ -938,8 +974,8 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 
 			if (r_pbr->integer)
 			{
-				// interpret specularReflectance < 0.5 as nonmetal
-				stage->specularScale[1] = (atof(token) < 0.5f) ? 0.0f : 1.0f;
+				// ORM: [0]=AO, [1]=roughness, [2]=metallic
+				stage->specularScale[2] = (atof(token) < 0.5f) ? 0.0f : 1.0f;
 			}
 			else
 			{
@@ -965,7 +1001,7 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 			exponent = atof( token );
 
 			if (r_pbr->integer)
-				stage->specularScale[0] = 1.0f - powf(2.0f / (exponent + 2.0), 0.25);
+				stage->specularScale[1] = CLAMP(powf(2.0f / (exponent + 2.0f), 0.25f), 0.04f, 1.0f);
 			else
 			{
 				// Change shininess to gloss
@@ -991,7 +1027,7 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 			gloss = atof(token);
 
 			if (r_pbr->integer)
-				stage->specularScale[0] = 1.0f - exp2f(-3.0f * gloss);
+				stage->specularScale[1] = CLAMP(exp2f(-3.0f * gloss), 0.04f, 1.0f);
 			else
 				stage->specularScale[3] = gloss;
 		}
@@ -1012,7 +1048,7 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 			roughness = atof(token);
 
 			if (r_pbr->integer)
-				stage->specularScale[0] = 1.0 - roughness;
+				stage->specularScale[1] = CLAMP(roughness, 0.04f, 1.0f);
 			else
 			{
 				if (roughness >= 0.125)
@@ -1101,11 +1137,15 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 			{
 				if (r_pbr->integer)
 				{
-					// two values, metallic then smoothness
-					float smoothness = stage->specularScale[1];
-					stage->specularScale[1] = (stage->specularScale[0] < 0.5f) ? 0.0f : 1.0f;
-					stage->specularScale[0] = smoothness;
+					// two values, metallic then smoothness -> ORM (AO=1, roughness, metallic)
+					float metal = (stage->specularScale[0] < 0.5f) ? 0.0f : 1.0f;
+					float roughness = CLAMP(1.0f - stage->specularScale[1], 0.04f, 1.0f);
+					stage->specularScale[0] = 1.0f;
+					stage->specularScale[1] = roughness;
+					stage->specularScale[2] = metal;
+					stage->specularScale[3] = 1.0f;
 				}
+				else
 				{
 					// two values, rgb then gloss
 					stage->specularScale[3] = stage->specularScale[1];
@@ -1124,7 +1164,7 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 				continue;
 			}
 
-			stage->specularScale[2] = atof( token );
+			stage->specularScale[3] = atof( token );
 
 		}
 		//
@@ -1561,6 +1601,9 @@ static void ParseSkyParms( char **text ) {
 	int			i;
 	imgFlags_t imgFlags = IMGFLAG_MIPMAP | IMGFLAG_PICMIP;
 
+	if (r_srgb->integer && r_hdr->integer)
+		imgFlags |= IMGFLAG_SRGB;
+
 	// outerbox
 	token = COM_ParseExt( text, qfalse );
 	if ( token[0] == 0 ) {
@@ -1794,9 +1837,13 @@ static qboolean ParseShader( char **text )
 			float	a, b;
 			qboolean isGL2Sun = qfalse;
 
-			if (!Q_stricmp( token, "q3gl2_sun" ) && r_sunShadows->integer )
+			if (!Q_stricmp( token, "q3gl2_sun" ))
 			{
 				isGL2Sun = qtrue;
+			}
+
+			if ( r_sunShadows->integer )
+			{
 				tr.sunShadows = qtrue;
 			}
 
@@ -1832,6 +1879,11 @@ static qboolean ParseShader( char **text )
 
 				token = COM_ParseExt( text, qfalse );
 				tr.sunShadowScale = atof(token);
+			}
+			else
+			{
+				tr.mapLightScale = 1.0f;
+				tr.sunShadowScale = 0.5f;
 			}
 
 			SkipRestOfLine( text );
@@ -2244,25 +2296,37 @@ static void CollapseStagesToLightall(shaderStage_t *diffuse,
 		}
 		else if ((lightmap || useLightVector || useLightVertex) && (diffuseImg = diffuse->bundle[TB_DIFFUSEMAP].image[0]))
 		{
-			char normalName[MAX_QPATH];
-			image_t *normalImg;
-			imgFlags_t normalFlags = (diffuseImg->flags & ~(IMGFLAG_GENNORMALMAP | IMGFLAG_SRGB)) | IMGFLAG_NOLIGHTSCALE;
+			char strippedName[MAX_QPATH];
+			int stemLen;
 
-			COM_StripExtension(diffuseImg->imgName, normalName, MAX_QPATH);
-			Q_strcat(normalName, MAX_QPATH, "_n");
+			COM_StripExtension(diffuseImg->imgName, strippedName, MAX_QPATH);
+			stemLen = (int)strlen(strippedName);
 
-			normalImg = R_FindImageFile(normalName, IMGTYPE_NORMAL, normalFlags);
-
-			if (normalImg)
+			// Guard against false-positive suffix lookups on already-suffixed maps
+			if (!((stemLen > 2 && (!Q_stricmp(strippedName + stemLen - 2, "_n") ||
+			                       !Q_stricmp(strippedName + stemLen - 2, "_s") ||
+			                       !Q_stricmp(strippedName + stemLen - 2, "_h"))) ||
+			      (stemLen > 4 && !Q_stricmp(strippedName + stemLen - 4, "_orm"))))
 			{
-				diffuse->bundle[TB_NORMALMAP] = diffuse->bundle[0];
-				diffuse->bundle[TB_NORMALMAP].numImageAnimations = 0;
-				diffuse->bundle[TB_NORMALMAP].image[0] = normalImg;
+				char normalName[MAX_QPATH];
+				image_t *normalImg;
+				imgType_t normalType = r_parallaxMapping->integer ? IMGTYPE_NORMALHEIGHT : IMGTYPE_NORMAL;
+				imgFlags_t normalFlags = (diffuseImg->flags & ~(IMGFLAG_GENNORMALMAP | IMGFLAG_SRGB)) | IMGFLAG_NOLIGHTSCALE;
 
-				if (parallax && r_parallaxMapping->integer)
-					defs |= LIGHTDEF_USE_PARALLAXMAP;
+				Com_sprintf(normalName, (int)sizeof(normalName), "%s_n", strippedName);
+				normalImg = R_FindImageFile(normalName, normalType, normalFlags);
 
-				VectorSet4(diffuse->normalScale, r_baseNormalX->value, r_baseNormalY->value, 1.0f, r_baseParallax->value);
+				if (normalImg && normalImg != diffuseImg)
+				{
+					diffuse->bundle[TB_NORMALMAP] = diffuse->bundle[0];
+					diffuse->bundle[TB_NORMALMAP].numImageAnimations = 0;
+					diffuse->bundle[TB_NORMALMAP].image[0] = normalImg;
+
+					if (parallax && r_parallaxMapping->integer)
+						defs |= LIGHTDEF_USE_PARALLAXMAP;
+
+					VectorSet4(diffuse->normalScale, r_baseNormalX->value, r_baseNormalY->value, 1.0f, r_baseParallax->value);
+				}
 			}
 		}
 	}
@@ -2278,22 +2342,47 @@ static void CollapseStagesToLightall(shaderStage_t *diffuse,
 		}
 		else if ((lightmap || useLightVector || useLightVertex) && (diffuseImg = diffuse->bundle[TB_DIFFUSEMAP].image[0]))
 		{
-			char specularName[MAX_QPATH];
-			image_t *specularImg;
+			char strippedName[MAX_QPATH];
+			int stemLen;
+			image_t *specularImg = NULL;
 			imgFlags_t specularFlags = (diffuseImg->flags & ~(IMGFLAG_GENNORMALMAP | IMGFLAG_SRGB)) | IMGFLAG_NOLIGHTSCALE;
 
-			COM_StripExtension(diffuseImg->imgName, specularName, MAX_QPATH);
-			Q_strcat(specularName, MAX_QPATH, "_s");
+			COM_StripExtension(diffuseImg->imgName, strippedName, MAX_QPATH);
+			stemLen = (int)strlen(strippedName);
 
-			specularImg = R_FindImageFile(specularName, IMGTYPE_COLORALPHA, specularFlags);
+			// Guard against false-positive suffix lookups (e.g. stock transit evil6_floor_*_s.tga)
+			if (!((stemLen > 2 && (!Q_stricmp(strippedName + stemLen - 2, "_n") ||
+			                       !Q_stricmp(strippedName + stemLen - 2, "_s") ||
+			                       !Q_stricmp(strippedName + stemLen - 2, "_h"))) ||
+			      (stemLen > 4 && !Q_stricmp(strippedName + stemLen - 4, "_orm"))))
+			{
+				char specularName[MAX_QPATH];
 
-			if (specularImg)
+				if (r_pbr->integer)
+				{
+					Com_sprintf(specularName, (int)sizeof(specularName), "%s_orm", strippedName);
+					specularImg = R_FindImageFile(specularName, IMGTYPE_COLORALPHA, specularFlags);
+				}
+
+				if (!specularImg && !strstr(strippedName, "evil6_"))
+				{
+					Com_sprintf(specularName, (int)sizeof(specularName), "%s_s", strippedName);
+					specularImg = R_FindImageFile(specularName, IMGTYPE_COLORALPHA, specularFlags);
+				}
+			}
+
+			if (specularImg && specularImg != diffuseImg)
 			{
 				diffuse->bundle[TB_SPECULARMAP] = diffuse->bundle[0];
 				diffuse->bundle[TB_SPECULARMAP].numImageAnimations = 0;
 				diffuse->bundle[TB_SPECULARMAP].image[0] = specularImg;
 
 				VectorSet4(diffuse->specularScale, 1.0f, 1.0f, 1.0f, 1.0f);
+			}
+			else if (r_pbr->integer)
+			{
+				// Safe matte dielectric default when no ORM/specular map exists
+				VectorSet4(diffuse->specularScale, 1.0f, CLAMP(1.0f - r_baseGloss->value, 0.04f, 1.0f), 0.0f, 1.0f);
 			}
 		}
 	}
@@ -3288,6 +3377,9 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 
 			if (r_genNormalMaps->integer)
 				flags |= IMGFLAG_GENNORMALMAP;
+
+			if (r_srgb->integer && r_hdr->integer && shader.lightmapIndex != LIGHTMAP_2D)
+				flags |= IMGFLAG_SRGB;
 		}
 		else
 		{

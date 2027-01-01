@@ -14,7 +14,7 @@ vec3 GetValues(vec2 offset, vec3 current)
 
 #ifdef FIRST_PASS
 
-  #if defined(USE_PBR)
+  #if defined(USE_PBR) && !defined(USE_SRGB)
 	minAvgMax *= minAvgMax;
   #endif
 

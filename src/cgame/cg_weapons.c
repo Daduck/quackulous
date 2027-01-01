@@ -773,6 +773,36 @@ void CG_RegisterWeapon( int weaponNum )
   trap_R_ModelBounds( weaponInfo->weaponModel, mins, maxs );
   for( i = 0 ; i < 3 ; i++ )
     weaponInfo->weaponMidpoint[ i ] = mins[ i ] + 0.5 * ( maxs[ i ] - mins[ i ] );
+
+  // Modern dynamic projectile lights for energy weapons that lack missileDlight in weapon.cfg
+  if( weaponNum == WP_BLASTER && weaponInfo->wim[ WPM_PRIMARY ].missileDlight <= 0.0f )
+  {
+    weaponInfo->wim[ WPM_PRIMARY ].missileDlight = 120.0f;
+    VectorSet( weaponInfo->wim[ WPM_PRIMARY ].missileDlightColor, 1.0f, 0.72f, 0.18f );
+  }
+  else if( weaponNum == WP_PULSE_RIFLE && weaponInfo->wim[ WPM_PRIMARY ].missileDlight <= 0.0f )
+  {
+    weaponInfo->wim[ WPM_PRIMARY ].missileDlight = 150.0f;
+    VectorSet( weaponInfo->wim[ WPM_PRIMARY ].missileDlightColor, 1.0f, 0.18f, 0.12f );
+  }
+  else if( weaponNum == WP_LUCIFER_CANNON )
+  {
+    if( weaponInfo->wim[ WPM_PRIMARY ].missileDlight <= 0.0f )
+    {
+      weaponInfo->wim[ WPM_PRIMARY ].missileDlight = 260.0f;
+      VectorSet( weaponInfo->wim[ WPM_PRIMARY ].missileDlightColor, 0.35f, 0.85f, 1.0f );
+    }
+    if( weaponInfo->wim[ WPM_SECONDARY ].missileDlight <= 0.0f )
+    {
+      weaponInfo->wim[ WPM_SECONDARY ].missileDlight = 140.0f;
+      VectorSet( weaponInfo->wim[ WPM_SECONDARY ].missileDlightColor, 0.35f, 0.85f, 1.0f );
+    }
+  }
+  else if( weaponNum == WP_PAIN_SAW && weaponInfo->crossHair == 0 )
+  {
+    weaponInfo->crossHair = trap_R_RegisterShaderNoMip( "gfx/2d/crosshair-psaw" );
+    weaponInfo->crossHairSize = 24;
+  }
 }
 
 /*
@@ -792,6 +822,7 @@ void CG_InitWeapons( void )
     CG_RegisterWeapon( i );
 
   cgs.media.level2ZapTS = CG_RegisterTrailSystem( "models/weapons/lev2zap/lightning" );
+  cgs.media.mdriverTrailTS = CG_RegisterTrailSystem( "models/weapons/mdriver/fireTS" );
 }
 
 
@@ -929,6 +960,25 @@ static void CG_CalculateWeaponPosition( vec3_t origin, vec3_t angles )
     angles[ ROLL ] += scale * fracsin * 0.01;
     angles[ YAW ] += scale * fracsin * 0.01;
     angles[ PITCH ] += scale * fracsin * 0.01;
+  }
+
+  // first-person weapon recoil kickback
+  if( cg.weaponRecoil > 0.0f )
+  {
+    int elapsed = cg.time - cg.weaponRecoilTime;
+    if( elapsed >= 180 || elapsed < 0 )
+    {
+      cg.weaponRecoil = 0.0f;
+    }
+    else
+    {
+      float kick = cg.weaponRecoil * ( 1.0f - (float)elapsed / 180.0f );
+      vec3_t forward;
+      kick *= kick;
+      angles[ PITCH ] -= kick * 2.8f;
+      AngleVectors( angles, forward, NULL, NULL );
+      VectorMA( origin, -kick * 2.2f, forward, origin );
+    }
   }
 }
 
@@ -1738,6 +1788,30 @@ void CG_FireWeapon( centity_t *cent, weaponMode_t weaponMode )
       cent->muzzlePsTrigger = qtrue;
   }
 
+  // First-person weapon recoil impulse
+  if( es->number == cg.snap->ps.clientNum && !cg.renderingThirdPerson )
+  {
+    float impulse = 0.25f;
+    switch( weaponNum )
+    {
+      case WP_SHOTGUN:        impulse = 0.90f; break;
+      case WP_MASS_DRIVER:    impulse = 0.85f; break;
+      case WP_LUCIFER_CANNON: impulse = ( weaponMode == WPM_PRIMARY ) ? 1.0f : 0.45f; break;
+      case WP_FLAMER:         impulse = 0.12f; break;
+      case WP_CHAINGUN:       impulse = 0.30f; break;
+      case WP_MACHINEGUN:     impulse = 0.26f; break;
+      case WP_PULSE_RIFLE:    impulse = 0.32f; break;
+      case WP_LAS_GUN:        impulse = 0.28f; break;
+      case WP_BLASTER:        impulse = 0.22f; break;
+      default:                impulse = 0.0f;  break;
+    }
+    if( impulse > 0.0f )
+    {
+      cg.weaponRecoil = ( cg.weaponRecoil + impulse > 1.0f ) ? 1.0f : ( cg.weaponRecoil + impulse );
+      cg.weaponRecoilTime = cg.time;
+    }
+  }
+
   // play a sound
   for( c = 0; c < 4; c++ )
   {
@@ -2030,7 +2104,14 @@ void CG_Bullet( vec3_t end, int sourceEntityNum, vec3_t normal, qboolean flesh, 
 
   // impact splash and mark
   if( flesh )
+  {
+    if( sourceEntityNum == cg.snap->ps.clientNum && fleshEntityNum != sourceEntityNum )
+    {
+      cg.hitMarkerTime = cg.time;
+      cg.hitMarkerKill = qfalse;
+    }
     CG_Bleed( end, normal, fleshEntityNum );
+  }
   else
     CG_MissileHitWall( WP_MACHINEGUN, WPM_PRIMARY, 0, end, normal, IMPACTSOUND_DEFAULT, 0 );
 }
