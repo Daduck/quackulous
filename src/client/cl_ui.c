@@ -24,6 +24,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "client.h"
 
 vm_t *uivm;
+// Com_Error can disconnect and shut down the UI from inside UI_INIT.
+// Keep the unfinished VM available for cleanup, never for callbacks.
+static vm_t *initializingUI;
 
 /*
 ====================
@@ -721,6 +724,10 @@ The ui module is making a system call
 intptr_t CL_UISystemCalls( intptr_t *args ) {
 	switch( args[0] ) {
 	case UI_ERROR:
+		if ( initializingUI && cl_connectedToPureServer && com_sv_running->integer ) {
+			Com_Error( ERR_DROP, "Pure server UI failed. Use Match > Play & host for local play.\n%s",
+				(const char*)VMA(1) );
+		}
 		Com_Error( ERR_DROP, "%s", (const char*)VMA(1) );
 		return 0;
 
@@ -1097,6 +1104,10 @@ CL_ShutdownUI
 void CL_ShutdownUI( void ) {
 	Key_SetCatcher( Key_GetCatcher( ) & ~KEYCATCH_UI );
 	cls.uiStarted = qfalse;
+	if ( initializingUI ) {
+		VM_Free( initializingUI );
+		initializingUI = NULL;
+	}
 	if ( !uivm ) {
 		return;
 	}
@@ -1125,31 +1136,24 @@ void CL_InitUI( void ) {
 			interpret = VMI_COMPILED;
 	}
 
-	uivm = VM_Create( "ui", CL_UISystemCalls, interpret );
-	if ( !uivm ) {
+	initializingUI = VM_Create( "ui", CL_UISystemCalls, interpret );
+	if ( !initializingUI ) {
 		Com_Printf( "Failed to find a valid UI vm. The following paths were searched:\n" );
 		Cmd_ExecuteString( "path /\n" );
 		Com_Error( ERR_FATAL, "VM_Create on UI failed" );
 	}
 
 	// sanity check
-	v = VM_Call( uivm, UI_GETAPIVERSION );
-	if (v == UI_OLD_API_VERSION) {
-		// init for this gamestate
-		VM_Call( uivm, UI_INIT, (clc.state >= CA_AUTHORIZING && clc.state < CA_ACTIVE));
-	}
-	else if (v != UI_API_VERSION) {
-		// Free uivm now, so UI_SHUTDOWN doesn't get called later.
-		VM_Free( uivm );
-		uivm = NULL;
-
+	v = VM_Call( initializingUI, UI_GETAPIVERSION );
+	if (v != UI_OLD_API_VERSION && v != UI_API_VERSION) {
 		Com_Error( ERR_DROP, "User Interface is version %d, expected %d", v, UI_API_VERSION );
-		cls.uiStarted = qfalse;
+		return;
 	}
-	else {
-		// init for this gamestate
-		VM_Call( uivm, UI_INIT, (clc.state >= CA_AUTHORIZING && clc.state < CA_ACTIVE) );
 
+	VM_Call( initializingUI, UI_INIT, (clc.state >= CA_AUTHORIZING && clc.state < CA_ACTIVE) );
+	uivm = initializingUI;
+	initializingUI = NULL;
+	if (v == UI_API_VERSION) {
 		// show where the ui folder was loaded from
 		Cmd_ExecuteString( "which ui/\n" );
 	}

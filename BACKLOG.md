@@ -11,6 +11,7 @@
 
 - Add startup smoke tests that move beyond `--version` and validate client boot, asset discovery, and local connection flow. ✓ done
 - Add module-level tests around filesystem, networking, VM loading, renderer bootstrap, and audio bootstrap. ✓ done
+- Provide compatible packaged UI, game and cgame QVMs for pure hosting. Check a full pure connection and a rejected package before claiming support. The stock 1.1 pack still fails during UI initialization.
 - Track and burn down compiler warnings so regressions become easier to review.
 - Audit any features that stay temporarily gated during bring-up and either restore them or retire them explicitly.
 
@@ -33,13 +34,13 @@ Reconciled against actual codebase and asset state on 2027-01-01 (`M1–M11` bri
 - **P2.1 — PBR/Normal/Specular material upgrade & IBL cubemaps** *(concretizes M5)*: Author/package calibrated `_n` (height in alpha for POM), `_s` (3-channel ORM: AO/Roughness/Metallic), and emissive masks as DDS BC7/BC5 starting with core weapons/buildables/player-alien skins (~170 textures), then shared `titan`/`tremor` and stock maps; upgrade `r_pbr 1` to standard ORM, enable pre-convolved `GL_RGBA16F` IBL cubemaps (`r_cubeMapping 1`), and guard against false-positive `_s`/`_h` diffuse filenames.
   - **In progress.** The PNG generator now covers base and optional map PK3s. GL2 reads ORM and prefiltered half-float probe mips. Finish per-material calibration, authored emissive masks, BC7/BC5 output and offline IBL filtering.
 - **P2.2 — VFX & combat feedback overhaul** *(new)*: Soft depth-faded particles, sprite-sheet flipbook atlases (replacing 23 discrete `flame*.tga` files), `realLight` dynamic light sampling, connected triangle-strip trails (`mdriver.trail`), `missileDlight` on `blaster`/`prifle`/`lcannon`, first-person weapon recoil kick, electrocution screen/arc FX, implement `EV_BUILD_CONSTRUCT`/`EV_BUILD_DESTROY`/`EV_GIB_PLAYER` stubs in `cg_event.c`, expand `MAX_MARK_POLYS`, and upgrade `gfx/` VFX sprites to 256–512px.
-  - **In progress.** Depth fade, projectile lights, recoil and combat event effects are in place. Native realLight particles and trails now sample scene lights. The Mass Driver uses connected quads for its core and halo. Finish flipbook atlases and higher-resolution sprites. Measure the benefit of native strip submission before changing the renderer API. Check hit effects during live combat.
+  - **In progress.** Depth fade, projectile lights, recoil and combat event effects are in place. Native realLight particles and trails now sample scene lights. The Mass Driver uses connected quads for its core and halo. GL1 and GL2 can play the original flame sequence from a locally generated sheet. Higher-resolution art remains open. Measure the benefit of native strip submission before changing the renderer API. Check hit effects during live combat.
 - **P2.3 — HUD readability, combat feedback & Buy/Evolve menu polish** *(new)*: Crosshair hitmarkers, directional damage arcs (`cg.damageX`/`cg.damageY`), dedicated weapon-icon killfeed, compact persistent match bar (stage/spawns/BP), contextual `CG_TUTORIAL`, translucent HUD backing panels, 256px+ crosshairs (incl. `crosshair-psaw`), icon-backed Armoury/Evolve/Build menus (`feederItemImage`), and modernized `main.menu`.
-  - **In progress.** The in-game menu now loads all tabs. Hitmarkers, killfeed and match bar have controls. The main menu has six keyboard-accessible actions and a lit model. Check spectator transitions, team changes and purchase flows in a match.
+  - **In progress.** The in-game menu now loads all tabs. Hitmarkers, killfeed and match bar have controls. The main menu has six keyboard-accessible actions and a lit model. Tested team changes, spectator mode and armour purchases and sales on Tremor. Check menu-driven transactions, evolution choices and keyboard navigation across resolutions.
 
 ### Phase M-P3: Skeletal Models, Forward+ Lighting & Map Relighting
 - **P3.1 — Skeletal IQM pipeline, GPU skinning & high-poly model refresh** *(new)*: Lift `SHADER_MAX_VERTEXES = 1000` cap on static/IQM meshes, implement GPU skeletal skinning + animation blending + `tag_back`, and author 5k–15k-tri IQM models starting with rigged first-person hands/weapons (replacing 0-tri `*_hand.md3`) and hero characters/buildables.
-  - **In progress.** GL1 and GL2 split oversized IQM surfaces on load and resolve animated tag_back attachments. The automated test uses 8,000 vertices and 15,642 triangles. Both renderers also batch animated MD3 surfaces up to the format limit of 4,096 vertices. Remaining work includes GL2 GPU skinning, animation blending and original production assets.
+  - **In progress.** GL1 and GL2 split oversized IQM surfaces on load and resolve animated tag_back attachments. The automated test uses 8,000 vertices and 15,642 triangles. Both renderers also batch animated MD3 surfaces up to the format limit of 4,096 vertices. Both renderers blend local joint rotations over the short arc and interpolate translation and scale. Remaining work includes GL2 GPU skinning, clip transitions, tighter bounds for blended frames and original production assets.
 - **P3.2 — Clustered / Tiled Forward+ dynamic lighting & shadowed point lights** *(new)*: Replace multipass `ForwardDlight` (and broken `r_dlightMode 2`) with tiled/clustered Forward+ lighting (`MAX_DLIGHTS > 32`) with shadow-capable point lights.
 - **P3.3 — Stock map relighting (deluxemaps + HDR probes) & refraction VFX** *(extends M5)*: Add sidecar deluxemap + HDR reflection-probe support (or BSP enrichment) for static lights, plus screen-space refraction distortion VFX for heat haze, jetpack exhaust, and alien acid/creep.
   - **In progress.** GL2 reads complete directional lightmap sets and HDR probe files. Author and check lighting for the actual maps, then add refraction for heat haze, exhaust and alien effects. See [lighting formats](README.md#optional-materials-and-lighting).
@@ -94,14 +95,13 @@ Reconciled against actual codebase and asset state on 2027-01-01 (`M1–M11` bri
 
 ## AI players backlog
 
-- **Phase 1: Proof-of-Concept Bot Integration** (Active)
+- **Phase 1: Proof-of-Concept Bot Integration** (done)
   - Add basic virtual client allocation in the server engine (`SVF_BOT`).
   - Implement a basic wander-and-steer movement and combat AI in the game logic.
   - Expose bot count and basic parameters in the "Create Server" UI.
   - Implement console commands (`/addbot`, `/removebot`) for manual control.
-- **Phase 2: Waypoint Navigation & Pathfinding**
-  - Implement an in-game editor to define, save, and load node networks (waypoints) for each map.
-  - Build an A* pathfinding module to calculate shortest paths between waypoints.
+- **Phase 2: Waypoint Navigation & Pathfinding** (in progress)
+  - Waypoint editing, .wpt storage and A* are available. Close gaps between disconnected groups of generated waypoints and verify end-to-end routes.
   - Implement specific navigation actions: wall-climbing (aliens), jump-pads, ladders, and door triggers.
 - **Phase 3: Class Selection & Progression** (✓ done)
   - **Humans:** AI for buying armor, upgrades, and weapons based on team stage and personal credits. ✓ done
@@ -109,10 +109,10 @@ Reconciled against actual codebase and asset state on 2027-01-01 (`M1–M11` bri
 - **Phase 4: Base Construction & Granger/Builder AI** (in progress)
   - Granger bot logic to place structures (overmind, eggs, acid tubes, barricades) in strategic spots.
   - Construction/Repair bot logic for humans (constructing reactor, armouries, turrets, repeaters).
-  - Host-selected builders now use legal construction sites, stage and budget checks, spawn reserves and normal cooldowns. The Transit test verifies construction by both teams. Next check repair under attack, recovery after core destruction and congested sites across maps.
-- **Phase 5: Team Strategy & Coordination**
-  - Coordinate offense/defense cycles (e.g. grouping up for a base assault, defending reactor/overmind under attack).
-  - Direct communication using game-chat commands.
+  - Host-selected builders now use legal construction sites, stage and budget checks, spawn reserves and normal cooldowns. The Transit test verifies construction by both teams. Tremor tests demonstrated repair and replacement of a destroyed Reactor. Verify Overmind replacement and congested sites across maps.
+- **Phase 5: Team Strategy & Coordination** (in progress)
+  - Combat bots accept attack, defend and auto orders in team chat. Attacks on the core trigger temporary defense. Teams regroup automatically before an assault.
+  - Verify arrival at the objective across maps, defense after losing the core and recovery with multiple builders.
 
 ## Testing backlog for future conversion
 

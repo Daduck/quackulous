@@ -5,6 +5,9 @@ param(
   [string]$Renderer = "default",
   [switch]$TestIQM,
   [switch]$TestLighting,
+  [switch]$TestDefense,
+  [switch]$TestHost,
+  [switch]$TestUHD,
   [string]$Map = "tremor",
   [int]$StartupTimeoutSeconds = 45,
   [int]$ShutdownTimeoutSeconds = 15
@@ -22,6 +25,19 @@ if ($TestLighting) {
     throw "Lighting fixtures require OpenGL2 and the stock Tremor BSP."
   }
   $homeRoot = Join-Path $runtimeRootPath "testhome\lighting-opengl2"
+}
+if ($TestDefense) {
+  $homeRoot = Join-Path $runtimeRootPath "testhome\base-defense"
+}
+if ($TestHost) {
+  if ($TestIQM -or $TestLighting -or $TestDefense -or $PSBoundParameters.ContainsKey('Map')) {
+    throw "Host smoke uses the first stock arena and a separate test profile."
+  }
+  $homeRoot = Join-Path $runtimeRootPath "testhome\host-$Renderer"
+  $Map = "atcs"
+}
+if ($TestUHD) {
+  $homeRoot += "-uhd"
 }
 $basePath = Join-Path $homeRoot "base"
 $logPath = Join-Path $basePath "qconsole.log"
@@ -51,9 +67,9 @@ $clientArgs = @(
   "+set", "com_abnormalExit", "0",
   "+set", "com_introplayed", "1",
   "+set", "s_initsound", "0",
-  "+set", "sv_pure", "0",
+  "+set", "sv_pure", $(if ($TestHost) { "1" } else { "0" }),
   "+set", "vm_ui", "0",
-  "+set", "vm_cgame", "0",
+  "+set", "vm_cgame", $(if ($TestHost) { "2" } else { "0" }),
   "+set", "vm_game", "0",
   "+set", "r_ignoreGLErrors", "0",
   "+set", "r_fullscreen", "0"
@@ -75,18 +91,61 @@ if ($TestIQM) {
   Write-IqmFixture -Path (Join-Path $basePath "grid.iqm")
   . "$PSScriptRoot\write-md3-fixture.ps1"
   Write-Md3Fixture -Path (Join-Path $basePath "large.md3")
-  $commands = @("wait 5", "testmodel grid.iqm 0.5", "wait 10",
+  $commands = @("wait 5", "testmodel grid.iqm 0.75", "wait 4",
+    "testmodel grid.iqm 0.5", "wait 10",
     "testmodel large.md3 0.5", "wait 10")
   if ($TestLighting) {
-    $commands += @("cg_debugParticles 3", "cg_debugTrails 2", "testPS smoke/spark",
+    $clientArgs += @("+set", "cg_debugParticles", "1")
+    $commands += @("cg_debugParticles 3", "testPS models/weapons/grenade/impactTrailPS",
+      "wait 12", "destroyTestPS", "cg_debugTrails 2", "testPS smoke/spark",
       "wait 4", "testTS models/weapons/mdriver/fireTS 256", "wait 10")
   }
   $commands + "echo iqm-smoke-finished" |
     Set-Content -LiteralPath (Join-Path $basePath "iqm-smoke.cfg") -Encoding ASCII
   $clientArgs += @("+set", "activeAction", '"exec iqm-smoke.cfg"')
 }
-$mapCommand = if ($TestLighting) { "+devmap" } else { "+map" }
-$clientArgs += @($mapCommand, $Map)
+if ($TestDefense) {
+  # Tremor's reactor is west of the spawn pads. Fire a short burst using
+  # ordinary weapon inputs, then let an unmodified construction kit repair it.
+  $clientArgs += @(
+    "+set", "g_debugBots", "1", "+set", "g_bot_count", "0",
+    "+set", "g_friendlyBuildableFire", "1", "+set", "net_ip", "127.0.0.1",
+    "+set", "net_port", "27965", "+set", "com_maxfps", "125",
+    "+set", "r_mode", "4", "+set", "activeAction", '"exec defense.cfg"'
+  )
+  @("fixedtime 25", "wait 15", "team humans", "wait 25", "class rifle", "wait 115",
+    "addbot Guard humans", "wait 35", "say_team bots attack", "wait 45",
+    "setviewpos -806 -92 38 180", "wait 25", "+attack", "wait 24", "-attack",
+    "wait 5", "addbot Engineer humans builder", "wait 320", "say_team bots auto",
+    "wait 950", "echo defense-finished") |
+    Set-Content -LiteralPath (Join-Path $basePath "defense.cfg") -Encoding ASCII
+}
+if ($TestUHD) {
+  $clientArgs += @("+set", "r_mode", "-1", "+set", "r_width", "3840", "+set", "r_height", "2160")
+} elseif ($TestHost) {
+  $clientArgs += @("+set", "r_mode", "-1", "+set", "r_width", "1280", "+set", "r_height", "720")
+}
+if ($TestHost) {
+  # Exercise the shipped menu action without sending mouse events to the desktop.
+  # Only the test profile gets a copy that runs the action after arena selection.
+  $menu = Get-Content -Raw -LiteralPath (Join-Path $runtimeRootPath "base\ui\createserver.menu")
+  if ($menu -notmatch 'action\s*\{\s*(uiScript StartLocal)\s*\}' -or !$menu.Contains("uiScript loadArenas;")) {
+    throw "Missing local host action or map initialization in createserver.menu."
+  }
+  $action = $Matches[1]
+  $uiPath = Join-Path $basePath "ui"
+  New-Item -ItemType Directory -Force -Path $uiPath | Out-Null
+  $menu.Replace("uiScript loadArenas;", "uiScript loadArenas; $action;") |
+    Set-Content -Encoding ASCII -LiteralPath (Join-Path $uiPath "createserver.menu")
+  # Start in pure mode with a stale selection and a compiled cgame preference.
+  $clientArgs += @("+set", "ui_selectedMap", "9999", "+set", "net_ip", "127.0.0.1",
+    "+set", "net_enabled", "1", "+set", "net_port", "27985",
+    "+set", "com_maxfps", "8", "+set", "r_ext_multisample", "0",
+    "+set", "activeAction", '"wait 6; quit"', "+wait", "5", "+menu", "createserver")
+} else {
+  $mapCommand = if ($TestLighting -or $TestDefense) { "+devmap" } else { "+map" }
+  $clientArgs += @($mapCommand, $Map)
+}
 
 $process = Start-Process -FilePath $clientExe -ArgumentList $clientArgs -WorkingDirectory $launchWorkingDirectory -WindowStyle Hidden -PassThru
 
@@ -105,7 +164,9 @@ try {
       if ($logText -match 'fatal crashed:|Sys_Error:|recursive error after:') {
         throw "Startup smoke failed during initialization. See '$logPath'."
       }
-      if ($logText -match "entered the game" -and (!$TestIQM -or $logText -match "iqm-smoke-finished")) {
+      if ($logText -match "entered the game" -and
+          (!$TestIQM -or $logText -match "iqm-smoke-finished") -and
+          (!$TestDefense -or $logText -match "defense-finished")) {
         $enteredGame = $true
         break
       }
@@ -115,6 +176,11 @@ try {
     $process.Refresh()
   }
 
+  if ($TestHost) {
+    if (!$process.WaitForExit($ShutdownTimeoutSeconds * 1000) -or $process.ExitCode -ne 0) {
+      throw "Host smoke did not exit cleanly. See '$logPath'."
+    }
+  }
   if (-not $process.HasExited) {
     $process.Refresh()
     if ($process.MainWindowHandle -ne 0) {
@@ -162,10 +228,22 @@ $requiredPatterns = @(
   "map-$([Regex]::Escape($Map))-1\.1\.0\.pk3",
   "entered the game"
 )
+if ($TestHost) {
+  $requiredPatterns += @('arenas parsed', 'Client Shutdown \(Client quit\)')
+}
+if ($TestUHD) {
+  $requiredPatterns += 'MODE:\s*(?:-1,\s*)?3840\s*x\s*2160\s+windowed'
+}
 if ($TestIQM) {
-  $requiredPatterns += @('testmodel grid\.iqm tag_back 3\.00 4\.00 10\.00',
+  $requiredPatterns += @('testmodel grid\.iqm tag_back 4\.23 2\.46 8\.00',
+    'testmodel grid\.iqm tag_back 5\.46 0\.27 10\.00',
     'Batched MD3 large\.md3 into [2-9]\d* surfaces', 'testmodel large\.md3 tag_back 2\.00 3\.00 8\.00',
     'iqm-smoke-finished')
+}
+if ($TestDefense) {
+  $requiredPatterns += @('BotStrategy: team=humans mode=attack reason=order',
+    '(?s)BotStrategy: team=humans mode=defend reason=core.*BotStrategy: team=humans mode=attack reason=auto',
+    'BotRepair: Engineer reactor (\d+)/\1\b', 'BotOrder: team=humans order=auto', 'defense-finished')
 }
 if ($Renderer -eq "opengl2") {
   $requiredPatterns += 'loaded [1-9]\d* GLSL shaders'
@@ -177,6 +255,12 @@ if ($TestLighting) {
     'Rejected cubemap cubemaps/tremor/001\.dds, rendering in engine'
   )
   if ($TestIQM) {
+    if (Test-Path -LiteralPath (Join-Path $runtimeRootPath "base\gfx\flame\atlas.tga")) {
+      $requiredPatterns += @('Flipbook gfx/flame/atlas: 23 frames \(8x4\)',
+        'Flipbook gfx/flame/atlas: frame ([2-9]|1\d|2[0-3])/23')
+    } else {
+      $requiredPatterns += 'Flipbook gfx/flame/atlas: fallback to 23 shaders'
+    }
     $requiredPatterns += @('realLight: [1-9]\d* of [1-9]\d* dynamic lights',
       'Ribbon models/weapons/mdriver/fireTS: 8 segments lit')
   }

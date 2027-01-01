@@ -91,8 +91,8 @@ function Write-IqmFixture {
 
     $poses = $stream.Position
     $writer.Write(-1)
-    $writer.Write(1) # root X
-    foreach ($value in ($root + @(1, 0, 0, 0, 0, 0, 0, 0, 0, 0))) { $writer.Write([single]$value) }
+    $writer.Write(97) # root X, quaternion Z and W
+    foreach ($value in ($root + @(1, 0, 0, 0, 0, 0.8660254, -1.5, 0, 0, 0))) { $writer.Write([single]$value) }
     $writer.Write(0)
     $writer.Write(4) # tag_back Z
     foreach ($value in ($tag + @(0, 0, 1, 0, 0, 0, 0, 0, 0, 0))) { $writer.Write([single]$value) }
@@ -104,11 +104,12 @@ function Write-IqmFixture {
     $writer.Write([single]10)
     $writer.Write(1) # IQM_LOOP
     $frames = $stream.Position
-    # tag_back in model space: (2,4,6) -> (4,4,14), midpoint (3,4,10).
-    foreach ($value in @(0, 0, 2, 8)) { $writer.Write([uint16]$value) }
+    # The second quaternion encodes +240 degrees. The short arc turns -120.
+    # At halfway the child should follow a -60 degree turn around its parent.
+    foreach ($value in @(0, 0, 0, 0, 2, 1, 1, 8)) { $writer.Write([uint16]$value) }
     $bounds = $stream.Position
     foreach ($value in @(0, -49.5, -39.5, 0, 49.5, 39.5, 50, 64,
-                         2, -49.5, -39.5, 2, 49.5, 47.5, 50, 69)) {
+                         -41, -25, -39.5, 45, 25, 47.5, 52, 71)) {
       $writer.Write([single]$value)
     }
 
@@ -122,7 +123,7 @@ function Write-IqmFixture {
     $stream.Position = 0
     $writer.Write([Text.Encoding]::ASCII.GetBytes("INTERQUAKEMODEL`0"))
     foreach ($value in @(2, $stream.Length, 0, $text.Length, 124, 1, $mesh, 7, $vertices, $arrays,
-                         $triangles, $faces, 0, 2, $joints, 2, $poses, 1, $animation, 2, 2, $frames,
+                         $triangles, $faces, 0, 2, $joints, 2, $poses, 1, $animation, 2, 4, $frames,
                          $bounds, 0, 0, 0, 0)) {
       $writer.Write([int]$value)
     }

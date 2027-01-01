@@ -768,6 +768,10 @@ void CheckCkitRepair( gentity_t *ent )
       else
         G_AddEvent( ent, EV_BUILD_REPAIR, 0 );
 
+      if( g_debugBots.integer && ( ent->r.svFlags & SVF_BOT ) )
+        G_Printf( "BotRepair: %s %s %d/%d\n", ent->client->pers.netname,
+                  BG_Buildable( traceEnt->s.modelindex )->name, traceEnt->health, bHealth );
+
       ent->client->ps.weaponTime += BG_Weapon( ent->client->ps.weapon )->repeatRate1;
     }
   }

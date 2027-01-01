@@ -49,6 +49,23 @@ The staged runtime layout is intentionally predictable:
 
 The client and server share one build step that stages loose assets and local PK3 files. Keep the renderer DLLs with the matching client. The client defaults to OpenGL 2 and falls back to OpenGL 1 if the GL2 DLL is unavailable. Use `+set cl_renderer opengl1` to select GL1 explicitly.
 
+### Launch a local Release game
+
+The Windows client is `build\windows-msvc\stage\Release\tremulous.x86_64.exe`. For local play with the newly built DLLs, use these arguments from the repository root. They keep settings in a separate `play` directory. Existing profiles can still select bytecode from a PK3. A fresh native build now prefers the staged UI and server DLLs.
+
+```powershell
+$stage = (Resolve-Path .\build\windows-msvc\stage\Release).Path
+& "$stage\tremulous.x86_64.exe" +set fs_basepath $stage +set fs_homepath "$stage\play" +set sv_pure 0 +set vm_ui 0 +set vm_cgame 0 +set vm_game 0
+```
+
+Choose **Play > Create server > Match**, select a map and click **Play & host**. This starts a non-pure listen server and sets the profile to use native UI, server and client game modules. It can accept network players. A blank password leaves the match open. **Advanced > Start server** uses the displayed dedicated and pure settings. Pure clients require compatible packaged QVMs. The original 1.1 UI in the stock archive fails to initialize in this mode.
+
+To check the local menu action in an isolated profile, run the following command. Omit `-TestUHD` for a 1280 x 720 window.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\startup-smoke.ps1 -RuntimeRoot .\build\windows-msvc\stage\Release -Renderer opengl2 -TestHost -TestUHD
+```
+
 ## Direct CMake usage
 
 After bootstrap, use the local vcpkg checkout for direct builds. The example uses Visual Studio 2026. With Visual Studio 2022 use `windows-msvc-debug-vs2022` for the configure and build commands.
@@ -61,6 +78,10 @@ ctest --preset windows-msvc-debug-smoke
 ```
 
 Run all tests with `ctest --test-dir build/windows-msvc -C Debug --output-on-failure`. Substitute `Release` after a Release build. Add `-LE interactive` for the headless subset. The interactive tests use isolated home directories and cover native startup, GL1 and GL2, display modes, audio, bots and a client/server handshake. The model and lighting tests generate their own IQM and MD3 meshes, particle definition, direction maps and HDR probes.
+
+### In-game menus
+
+Press Esc and choose Teams to switch sides. In the team, equipment, evolution and construction lists, use the arrows or Page Up and Page Down to select a row. Enter confirms it. Tab moves between controls. At the Armoury, move between the available and equipped lists to see the details of the selected item. A double-click acts on one row.
 
 ## Playing with bots
 
@@ -75,6 +96,14 @@ addbot Engineer humans builder
 Omit `builder` for a combat bot. Use a unique player name and remove a bot with `removebot Engineer`. Only the host or server console can manage bots. Manually added bots last until removal, a map change or a restart. Automatic bots follow `g_bot_count` separately. Set `g_bot_team` to 0 for automatic balancing, 1 for aliens or 2 for humans. Private slots and a local host slot are reserved. Bots count toward team strength and scores. Only players vote and signal readiness between rounds.
 
 Builders use the team's current build points, stage, equipment, placement checks and cooldowns. They look for sites near the base, protect the core and spawn capacity, then add support and defense. Human builders can approach visible damaged buildings with a construction kit. A supplied base can leave a builder idle. For local checks run `ctest --test-dir build/windows-msvc -C Debug -L bots --output-on-failure` with both maps installed.
+
+Use team chat to direct combat bots. Type `bots defend` to guard your base, `bots attack` to push out or `bots auto` to resume automatic play. The equivalent console commands are `say_team bots defend` as a player and `say_team humans bots defend` on a dedicated server. Substitute `aliens` for the other side. Public chat and spectators cannot issue orders.
+
+Each team can change orders once every three seconds. Attack and defense orders last 30 seconds. A hit on the Reactor or Overmind overrides orders for 12 seconds after the last hit. In automatic play, teams with multiple live members regroup for the last six seconds of each 45-second cycle when the core is available. Builders keep their construction and repair role. Set `g_debugBots 1` on the server to log orders, strategy changes and kit repairs.
+
+## Flame animation
+
+When Python 3.9+ and `gamedata/base/data-1.1.0.pk3` are available, the client build packs the 23 stock flame images into `base/gfx/flame/atlas.tga` in the stage directory. This uses only the Python standard library. The source archive stays unchanged. Both renderers use the same frame layout. Missing or invalid sheets fall back to individual shaders. For a mod that replaces the original frames, set `cg_particleFlipbooks 0` before loading the map. Run `python scripts/test-flame-atlas.py` to check packing and fallback with synthetic frames.
 
 ## Optional materials and lighting
 

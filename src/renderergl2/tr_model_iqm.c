@@ -58,47 +58,8 @@ static void Matrix34Multiply( float *a, float *b, float *out ) {
 	out[10] = a[8] * b[2] + a[9] * b[6] + a[10] * b[10];
 	out[11] = a[8] * b[3] + a[9] * b[7] + a[10] * b[11] + a[11];
 }
-static void InterpolateMatrix( float *a, float *b, float lerp, float *mat ) {
-	float unLerp = 1.0f - lerp;
+#include "../renderercommon/iqm_animation.h"
 
-	mat[ 0] = a[ 0] * unLerp + b[ 0] * lerp;
-	mat[ 1] = a[ 1] * unLerp + b[ 1] * lerp;
-	mat[ 2] = a[ 2] * unLerp + b[ 2] * lerp;
-	mat[ 3] = a[ 3] * unLerp + b[ 3] * lerp;
-	mat[ 4] = a[ 4] * unLerp + b[ 4] * lerp;
-	mat[ 5] = a[ 5] * unLerp + b[ 5] * lerp;
-	mat[ 6] = a[ 6] * unLerp + b[ 6] * lerp;
-	mat[ 7] = a[ 7] * unLerp + b[ 7] * lerp;
-	mat[ 8] = a[ 8] * unLerp + b[ 8] * lerp;
-	mat[ 9] = a[ 9] * unLerp + b[ 9] * lerp;
-	mat[10] = a[10] * unLerp + b[10] * lerp;
-	mat[11] = a[11] * unLerp + b[11] * lerp;
-}
-static void JointToMatrix( vec4_t rot, vec3_t scale, vec3_t trans,
-			   float *mat ) {
-	float xx = 2.0f * rot[0] * rot[0];
-	float yy = 2.0f * rot[1] * rot[1];
-	float zz = 2.0f * rot[2] * rot[2];
-	float xy = 2.0f * rot[0] * rot[1];
-	float xz = 2.0f * rot[0] * rot[2];
-	float yz = 2.0f * rot[1] * rot[2];
-	float wx = 2.0f * rot[3] * rot[0];
-	float wy = 2.0f * rot[3] * rot[1];
-	float wz = 2.0f * rot[3] * rot[2];
-
-	mat[ 0] = scale[0] * (1.0f - (yy + zz));
-	mat[ 1] = scale[0] * (xy - wz);
-	mat[ 2] = scale[0] * (xz + wy);
-	mat[ 3] = trans[0];
-	mat[ 4] = scale[1] * (xy + wz);
-	mat[ 5] = scale[1] * (1.0f - (xx + zz));
-	mat[ 6] = scale[1] * (yz - wx);
-	mat[ 7] = trans[1];
-	mat[ 8] = scale[2] * (xz - wy);
-	mat[ 9] = scale[2] * (yz + wx);
-	mat[10] = scale[2] * (1.0f - (xx + yy));
-	mat[11] = trans[2];
-}
 static void Matrix34Invert( float *inMat, float *outMat )
 {
 	vec3_t trans;
@@ -125,7 +86,7 @@ static void Matrix34Invert( float *inMat, float *outMat )
 =================
 R_LoadIQM
 
-Load an IQM model and compute the joint matrices for every frame.
+Load an IQM model and decode the local transforms for every frame.
 =================
 */
 qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_name ) {
@@ -139,7 +100,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	unsigned short		*framedata;
 	char			*str;
 	int			i, j;
-	float			jointInvMats[IQM_MAX_JOINTS * 12] = {0.0f};
+	iqmTransform_t		*transform;
 	float			*mat, *matInv;
 	size_t			size, joint_names, batchBytes = 0, meshTriangles = 0;
 	iqmData_t		*iqmData;
@@ -395,6 +356,11 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			LL( joint->scale[1] );
 			LL( joint->scale[2] );
 
+			// A singular bind transform has no inverse for skinning.
+			if ( !(fabsf( joint->scale[0] ) > 1e-8f) ||
+			     !(fabsf( joint->scale[1] ) > 1e-8f) ||
+			     !(fabsf( joint->scale[2] ) > 1e-8f) )
+				return qfalse;
 			if( joint->parent < -1 ||
 				joint->parent >= i ||
 				joint->name >= (int)header->num_text ) {
@@ -415,7 +381,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		pose = (iqmPose_t *)((byte *)header + header->ofs_poses);
 		for( i = 0; i < header->num_poses; i++, pose++ ) {
 			LL( pose->parent );
-			if ( pose->parent < -1 || pose->parent >= i )
+			if ( pose->parent != ((iqmJoint_t *)((byte *)header + header->ofs_joints))[i].parent )
 				return qfalse;
 			LL( pose->mask );
 			if ( pose->mask & ~0x3ffu )
@@ -478,8 +444,8 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	// allocate the model and copy the data
 	size = (int)sizeof(iqmData_t);
 	size += header->num_meshes * (int)sizeof( srfIQModel_t );
-	size += header->num_joints * 12 * (int)sizeof( float ); // joint mats
-	size += (size_t)header->num_poses * header->num_frames * 12 * sizeof( float ); // pose mats
+	size += header->num_joints * 24 * (int)sizeof( float ); // bind and inverse bind
+	size += (size_t)header->num_poses * header->num_frames * sizeof( iqmTransform_t );
 	if(header->ofs_bounds)
 		size += header->num_frames * 6 * (int)sizeof(float);	// model bounds
 	size += header->num_vertexes * 3 * (int)sizeof(float);	// positions
@@ -517,14 +483,15 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	iqmData->blendWeightsType = blendWeightsType;
 	iqmData->surfaces     = (srfIQModel_t *)(iqmData + 1);
 	iqmData->jointMats    = (float *) (iqmData->surfaces + iqmData->num_surfaces);
-	iqmData->poseMats     = iqmData->jointMats + 12 * header->num_joints;
+	iqmData->inverseBind  = iqmData->jointMats + 12 * header->num_joints;
+	iqmData->poses        = (iqmTransform_t *)(iqmData->inverseBind + 12 * header->num_joints);
 	if(header->ofs_bounds)
 	{
-		iqmData->bounds       = iqmData->poseMats + 12 * header->num_poses * header->num_frames;
+		iqmData->bounds       = (float *)(iqmData->poses + header->num_poses * header->num_frames);
 		iqmData->positions    = iqmData->bounds + 6 * header->num_frames;
 	}
 	else
-		iqmData->positions    = iqmData->poseMats + 12 * header->num_poses * header->num_frames;
+		iqmData->positions    = (float *)(iqmData->poses + header->num_poses * header->num_frames);
 	iqmData->texcoords    = iqmData->positions + 3 * header->num_vertexes;
 	iqmData->normals      = iqmData->texcoords + 2 * header->num_vertexes;
 	iqmData->tangents     = iqmData->normals + 3 * header->num_vertexes;
@@ -546,16 +513,16 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		iqmData->jointMats = NULL;
 
 	if ( header->num_poses == 0 )
-		iqmData->poseMats = NULL;
+		iqmData->poses = NULL;
 
 	// calculate joint matrices and their inverses
-	// joint inverses are needed only until the pose matrices are calculated
 	mat = iqmData->jointMats;
-	matInv = jointInvMats;
+	matInv = iqmData->inverseBind;
 	joint = (iqmJoint_t *)((byte *)header + header->ofs_joints);
 	for( i = 0; i < header->num_joints; i++, joint++ ) {
 		float baseFrame[12], invBaseFrame[12];
  
+		IQM_NormalizeRotation( joint->rotate );
 		JointToMatrix( joint->rotate, joint->scale, joint->translate, baseFrame );
 		Matrix34Invert( baseFrame, invBaseFrame );
  
@@ -563,7 +530,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		{
 			Matrix34Multiply( iqmData->jointMats + 12 * joint->parent, baseFrame, mat );
 			mat += 12;
-			Matrix34Multiply( invBaseFrame, jointInvMats + 12 * joint->parent, matInv );
+			Matrix34Multiply( invBaseFrame, iqmData->inverseBind + 12 * joint->parent, matInv );
 			matInv += 12;
  		}
 		else
@@ -575,62 +542,23 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
  		}
 	}
 
-	// calculate pose matrices
+	// Keep local channels until the two animation frames have been blended.
 	framedata = (unsigned short *)((byte *)header + header->ofs_frames);
-	mat = iqmData->poseMats;
-	for( i = 0; i < header->num_frames; i++ ) {
+	transform = iqmData->poses;
+	for( i = 0; i < header->num_frames && header->num_poses; i++ ) {
 		pose = (iqmPose_t *)((byte *)header + header->ofs_poses);
-		for( j = 0; j < header->num_poses; j++, pose++ ) {
-			vec3_t	translate;
-			vec4_t	rotate;
-			vec3_t	scale;
-			float	mat1[12], mat2[12];
-
-			translate[0] = pose->channeloffset[0];
-			if( pose->mask & 0x001)
-				translate[0] += *framedata++ * pose->channelscale[0];
-			translate[1] = pose->channeloffset[1];
-			if( pose->mask & 0x002)
-				translate[1] += *framedata++ * pose->channelscale[1];
-			translate[2] = pose->channeloffset[2];
-			if( pose->mask & 0x004)
-				translate[2] += *framedata++ * pose->channelscale[2];
-
-			rotate[0] = pose->channeloffset[3];
-			if( pose->mask & 0x008)
-				rotate[0] += *framedata++ * pose->channelscale[3];
-			rotate[1] = pose->channeloffset[4];
-			if( pose->mask & 0x010)
-				rotate[1] += *framedata++ * pose->channelscale[4];
-			rotate[2] = pose->channeloffset[5];
-			if( pose->mask & 0x020)
-				rotate[2] += *framedata++ * pose->channelscale[5];
-			rotate[3] = pose->channeloffset[6];
-			if( pose->mask & 0x040)
-				rotate[3] += *framedata++ * pose->channelscale[6];
-
-			scale[0] = pose->channeloffset[7];
-			if( pose->mask & 0x080)
-				scale[0] += *framedata++ * pose->channelscale[7];
-			scale[1] = pose->channeloffset[8];
-			if( pose->mask & 0x100)
-				scale[1] += *framedata++ * pose->channelscale[8];
-			scale[2] = pose->channeloffset[9];
-			if( pose->mask & 0x200)
-				scale[2] += *framedata++ * pose->channelscale[9];
-
-			// construct transformation matrix
-			JointToMatrix( rotate, scale, translate, mat1 );
-			
-			if( pose->parent >= 0 ) {
-				Matrix34Multiply( iqmData->jointMats + 12 * pose->parent,
-						  mat1, mat2 );
-			} else {
-				Com_Memcpy( mat2, mat1, (int)sizeof(mat1) );
+		for( j = 0; j < header->num_poses; j++, pose++, transform++ ) {
+			float values[10];
+			int k;
+			for ( k = 0; k < 10; k++ ) {
+				values[k] = pose->channeloffset[k];
+				if ( pose->mask & (1u << k) )
+					values[k] += *framedata++ * pose->channelscale[k];
 			}
-			
-			Matrix34Multiply( mat2, jointInvMats + 12 * j, mat );
-			mat += 12;
+			VectorCopy( values, transform->translate );
+			Com_Memcpy( transform->rotate, values + 3, sizeof(transform->rotate) );
+			IQM_NormalizeRotation( transform->rotate );
+			VectorCopy( values + 7, transform->scale );
 		}
 	}
 
@@ -776,7 +704,9 @@ static int R_CullIQM( iqmData_t *data, trRefEntity_t *ent ) {
 	vec_t		*oldBounds, *newBounds;
 	int		i;
 
-	if (!data->bounds) {
+	// An interpolated rotation can sweep outside both endpoint boxes.
+	if ( !data->bounds || ( data->num_poses && ent->e.oldframe != ent->e.frame &&
+	     ent->e.backlerp != 0.0f && ent->e.backlerp != 1.0f ) ) {
 		tr.pc.c_box_cull_md3_clip++;
 		return CULL_CLIP;
 	}
@@ -973,72 +903,6 @@ void R_AddIQMSurfaces( trRefEntity_t *ent ) {
 }
 
 
-static void ComputePoseMats( iqmData_t *data, int frame, int oldframe,
-			      float backlerp, float *mat ) {
-	float	*mat1, *mat2;
-	int	*joint = data->jointParents;
-	int	i;
-
-	if ( data->num_poses == 0 ) {
-		for( i = 0; i < data->num_joints; i++, joint++ ) {
-			if( *joint >= 0 ) {
-				Matrix34Multiply( mat + 12 * *joint,
-						  identityMatrix, mat + 12*i );
-			} else {
-				Com_Memcpy( mat + 12*i, identityMatrix, 12 * (int)sizeof(float) );
-			}
-		}
-		return;
-	}
-
-	if ( oldframe == frame ) {
-		mat1 = data->poseMats + 12 * data->num_poses * frame;
-		for( i = 0; i < data->num_poses; i++, joint++ ) {
-			if( *joint >= 0 ) {
-				Matrix34Multiply( mat + 12 * *joint,
-						  mat1 + 12*i, mat + 12*i );
-			} else {
-				Com_Memcpy( mat + 12*i, mat1 + 12*i, 12 * (int)sizeof(float) );
-			}
-		}
-	} else  {
-		mat1 = data->poseMats + 12 * data->num_poses * frame;
-		mat2 = data->poseMats + 12 * data->num_poses * oldframe;
-		
-		for( i = 0; i < data->num_poses; i++, joint++ ) {
-			if( *joint >= 0 ) {
-				float tmpMat[12];
-				InterpolateMatrix( mat1 + 12*i, mat2 + 12*i,
-						   backlerp, tmpMat );
-				Matrix34Multiply( mat + 12 * *joint,
-						  tmpMat, mat + 12*i );
-				
-			} else {
-				InterpolateMatrix( mat1 + 12*i, mat2 + 12*i,
-						   backlerp, mat + 12*i );
-			}
-		}
-	}
-}
-
-static void ComputeJointMats( iqmData_t *data, int frame, int oldframe,
-			      float backlerp, float *mat ) {
-	float	*mat1;
-	int	i;
-
-	ComputePoseMats( data, frame, oldframe, backlerp, mat );
-
-	for( i = 0; i < data->num_joints; i++ ) {
-		float outmat[12];
-		mat1 = mat + 12 * i;
-
-		Com_Memcpy(outmat, mat1, (int)sizeof(outmat));
-
-		Matrix34Multiply( outmat, data->jointMats + 12 * i, mat1 );
-	}
-}
-
-
 static void RB_DrawIQMBatch( const iqmBatch_t *batch, iqmData_t *data, const float *jointMats ) {
 	int		i;
 
@@ -1139,12 +1003,14 @@ static void RB_DrawIQMBatch( const iqmBatch_t *batch, iqmData_t *data, const flo
 			normal[1] = DotProduct(&nrmMat[3], &data->normals[3*vtx]);
 			normal[2] = DotProduct(&nrmMat[6], &data->normals[3*vtx]);
 
+			VectorNormalize( normal );
 			R_VaoPackNormal((byte *)outNormal, normal);
 
 #ifdef USE_VERT_TANGENT_SPACE
-			tangent[0] = DotProduct(&nrmMat[0], &data->tangents[4*vtx]);
-			tangent[1] = DotProduct(&nrmMat[3], &data->tangents[4*vtx]);
-			tangent[2] = DotProduct(&nrmMat[6], &data->tangents[4*vtx]);
+			tangent[0] = DotProduct(&vtxMat[0], &data->tangents[4*vtx]);
+			tangent[1] = DotProduct(&vtxMat[4], &data->tangents[4*vtx]);
+			tangent[2] = DotProduct(&vtxMat[8], &data->tangents[4*vtx]);
+			VectorNormalize( tangent );
 			tangent[3] = data->tangents[4*vtx+3];
 
 			R_VaoPackTangent((byte *)outTangent++, tangent);

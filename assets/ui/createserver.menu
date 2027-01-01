@@ -1,531 +1,584 @@
 #include "ui/menudef.h"
+#include "ui/ingame_style.h"
 
 {
-  \\ Server Creation \\
-
-#define W           640
-#define H           480
-#define BORDER      10
-
-#define PREVIEW_W   300
-#define PREVIEW_H   225
-#define PREVIEW_X   BORDER
-#define PREVIEW_Y   BORDER
-
-#define BC_W        (W-(2*BORDER))
-#define BC_H        50
-#define BC_X        BORDER
-#define BC_Y        (H-(BC_H+BORDER))
-#define ARROW_W     50
-#define ARROW_H     BC_H
-
-#define MAPS_W      PREVIEW_W
-#define MAPS_H      (H-((4*BORDER)+PREVIEW_H+BC_H))
-#define MAPS_X      BORDER
-#define MAPS_Y      ((2*BORDER)+PREVIEW_H)
-
-#define OPTIONS_W   (W-((3*BORDER)+PREVIEW_W))
-#define OPTIONS_H   (H-((3*BORDER)+BC_H))
-#define OPTIONS_X   ((2*BORDER)+PREVIEW_W)
-#define OPTIONS_Y   BORDER
-#define ELEM_OFF_Y  20
-#define ELEM_OFF_X  -135
-#define ELEM_H      21
-
   menuDef
   {
-    name "createserver"
+    name createserver
     visible MENU_FALSE
-    fullscreen MENU_TRUE
-    rect 0 0 W H
-    focusColor 1 .75 0 1
-    outOfBoundsClick
-    style WINDOW_STYLE_EMPTY
-    aspectBias ASPECT_NONE
-
-    onOpen
-    {
-      uiScript loadArenas;
-      hide accept_alt;
-      show accept;
-      hide back_alt;
-      show back
-    }
-
-    onEsc
-    {
-      close createserver
-    }
+    fullScreen MENU_TRUE
+    compact
+    rect 0 0 640 480
+    aspectBias ALIGN_CENTER
+    background "ui/assets/credits_splash.jpg"
+    focusColor UI_CYAN
+    onOpen { uiScript loadArenas; hide advanced; show match; setitemcolor matchTab backcolor UI_CHOSEN; setitemcolor serverTab backcolor UI_SURFACE }
+    onEsc { close createserver }
 
     itemDef
     {
-      name background
-      rect 0 0 W H
+      name panel
+      rect 24 36 592 408
       style WINDOW_STYLE_FILLED
-      backcolor 0 0 0 1
-      visible MENU_TRUE
+      backcolor UI_PANEL
       decoration
-    }
-
-    // map selection
-
-    itemDef
-    {
-      name mappreview
-      style WINDOW_STYLE_EMPTY
-      ownerdraw UI_SELECTEDMAPPREVIEW
-      rect PREVIEW_X PREVIEW_Y PREVIEW_W PREVIEW_H
-      border WINDOW_BORDER_FULL
-      bordercolor .5 .5 .5 1
       visible MENU_TRUE
     }
 
     itemDef
     {
-      name maplist
-      rect MAPS_X MAPS_Y MAPS_W MAPS_H
+      name accent
+      rect 40 50 30 2
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name title
+      rect 40 54 300 30
+      type ITEM_TYPE_TEXT
+      text "Create server"
+      textalign ALIGN_LEFT
+      textvalign VALIGN_CENTER
+      textscale .52
+      forecolor UI_LIGHT
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name line
+      rect 40 389 560 1
+      style WINDOW_STYLE_FILLED
+      backcolor UI_LINE
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name preview
+      rect 40 86 232 121
+      ownerdraw UI_SELECTEDMAPPREVIEW
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name maps
+      rect 40 211 232 171
       type ITEM_TYPE_LISTBOX
-      style WINDOW_STYLE_EMPTY
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      forecolor UI_LIGHT
+      outlinecolor UI_ROW
+      textscale .32
       elementwidth 120
-      elementheight 20
-      textscale .33
+      elementheight 21
       elementtype LISTBOX_TEXT
       feeder FEEDER_MAPS
-      border WINDOW_BORDER_FULL
-      bordercolor   0.5 0.5 0.5 1
-      forecolor     1   1   1   1
-      backcolor     0.2 0.2 0.2 1
-      outlinecolor  0.1 0.1 0.1 0.5
-      visible MENU_TRUE
       columns 1
-        2 190 ALIGN_LEFT
+        3 199 ALIGN_LEFT
+      visible MENU_TRUE
     }
-
-
-    //  SETTINGS  //
 
     itemDef
     {
-      name window
-      rect OPTIONS_X OPTIONS_Y OPTIONS_W OPTIONS_H
+      name matchTab
+      rect 288 86 154 26
+      type ITEM_TYPE_BUTTON
+      text "Match"
+      textalign ALIGN_CENTER
+      textvalign VALIGN_CENTER
+      textscale .34
       style WINDOW_STYLE_FILLED
-      backcolor 0 0 0 1
+      backcolor UI_CHOSEN
+      forecolor UI_LIGHT
+      action { hide advanced; show match; setitemcolor matchTab backcolor UI_CHOSEN; setitemcolor serverTab backcolor UI_SURFACE }
       visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name serverTab
+      rect 446 86 154 26
+      type ITEM_TYPE_BUTTON
+      text "Advanced"
+      textalign ALIGN_CENTER
+      textvalign VALIGN_CENTER
+      textscale .34
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      forecolor UI_LIGHT
+      action { hide match; show advanced; setitemcolor matchTab backcolor UI_SURFACE; setitemcolor serverTab backcolor UI_CHOSEN }
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name row
+      rect 288 118 312 25
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
       decoration
-
-      border WINDOW_BORDER_FULL
-      borderSize 1.0
-      borderColor 0.5 0.5 0.5 1
+      visible MENU_TRUE
     }
 
     itemDef
     {
-      name expert
+      name row
+      rect 288 144 312 25
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name row
+      rect 288 170 312 25
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name row
+      rect 288 196 312 25
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name row
+      rect 288 222 312 25
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name row
+      rect 288 248 312 25
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name row
+      rect 288 274 312 25
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name advanced
+      rect 288 300 312 25
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      decoration
+      visible MENU_FALSE
+    }
+
+    itemDef
+    {
+      name advanced
+      rect 288 326 312 25
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      decoration
+      visible MENU_FALSE
+    }
+
+    itemDef
+    {
+      name advanced
+      rect 288 352 312 25
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      decoration
+      visible MENU_FALSE
+    }
+
+    itemDef
+    {
+      name match
+      rect 294 118 298 25
       type ITEM_TYPE_EDITFIELD
-      text "Host Name:"
+      text "Server name"
       cvar "sv_hostname"
-      maxChars 40
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(0*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
+      maxChars 40 maxPaintChars 18
       textalign ALIGN_RIGHT
+      textalignx -166
       textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
+      textscale .32
+      forecolor UI_LIGHT
       visible MENU_TRUE
     }
 
     itemDef
     {
-      name normal
+      name match
+      rect 294 144 298 25
       type ITEM_TYPE_NUMERICFIELD
-      text "Time Limit:"
-      cvar "timelimit"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(1*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
-      textalign ALIGN_RIGHT
-      textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      maxchars 4
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
-    }
-
-    itemDef
-    {
-      name expert
-      type ITEM_TYPE_NUMERICFIELD
-      text "Maximum Players:"
+      text "Players"
       cvar "sv_maxclients"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(2*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
+      maxChars 4
       textalign ALIGN_RIGHT
+      textalignx -166
       textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      maxchars 4
-      textscale .36
-      forecolor 1 1 1 1
+      textscale .32
+      forecolor UI_LIGHT
       visible MENU_TRUE
     }
 
     itemDef
     {
-      name expert
-      type ITEM_TYPE_YESNO
-      text "Require Password:"
-      cvar "g_needpassword"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(3*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
-      textalign ALIGN_RIGHT
-      textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
-      action
-      {
-        play "sound/misc/menu1.wav"
-      }
-    }
-
-    itemDef
-    {
-      name expert
-      type ITEM_TYPE_EDITFIELD
-      text "Password:"
-      cvar "g_password"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(4*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
-      maxchars 10
-      textalign ALIGN_RIGHT
-      textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
-    }
-
-    itemDef
-    {
-      name normal
+      name match
+      rect 294 170 298 25
       type ITEM_TYPE_NUMERICFIELD
-      text "Bot Count:"
+      text "Time limit (min)"
+      cvar "timelimit"
+      maxChars 4
+      textalign ALIGN_RIGHT
+      textalignx -166
+      textvalign VALIGN_CENTER
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name match
+      rect 294 196 298 25
+      type ITEM_TYPE_NUMERICFIELD
+      text "Bots"
       cvar "g_bot_count"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(5*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
+      maxChars 3
       textalign ALIGN_RIGHT
+      textalignx -166
       textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      maxchars 3
-      textscale .36
-      forecolor 1 1 1 1
+      textscale .32
+      forecolor UI_LIGHT
       visible MENU_TRUE
     }
 
     itemDef
     {
-      name normal
-      type ITEM_TYPE_YESNO
-      text "Pure Server:"
-      cvar "sv_pure"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(6*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
-      textalign ALIGN_RIGHT
-      textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
-      action
-      {
-        play "sound/misc/menu1.wav"
-      }
-    }
-
-    itemDef
-    {
-      name normal
+      name match
+      rect 294 222 298 25
       type ITEM_TYPE_MULTI
-      text "Dedicated:"
-      // dedicated is a special cvar in that as soon as it is set,
-      // the game goes to console only so the ui catches this one specifically
+      text "Bot team"
+      cvar "g_bot_team"
+      cvarFloatList { "Balanced" 0 "Aliens" 1 "Humans" 2 }
+      textalign ALIGN_RIGHT
+      textalignx -166
+      textvalign VALIGN_CENTER
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name match
+      rect 294 248 298 25
+      type ITEM_TYPE_YESNO
+      text "Voting"
+      cvar "g_allowvote"
+      textalign ALIGN_RIGHT
+      textalignx -166
+      textvalign VALIGN_CENTER
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name match
+      rect 294 274 298 25
+      type ITEM_TYPE_EDITFIELD
+      text "Password"
+      cvar "g_password"
+      maxChars 10
+      textalign ALIGN_RIGHT
+      textalignx -166
+      textvalign VALIGN_CENTER
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name match
+      rect 294 301 300 24
+      type ITEM_TYPE_TEXT
+      text "Leave the password blank for an open game."
+      textalign ALIGN_LEFT
+      textvalign VALIGN_CENTER
+      textscale .29
+      forecolor UI_MUTE
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name match
+      rect 294 334 300 24
+      type ITEM_TYPE_TEXT
+      text "Play & host uses native game files."
+      textalign ALIGN_LEFT
+      textvalign VALIGN_CENTER
+      textscale .29
+      forecolor UI_MUTE
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name match
+      rect 294 354 300 24
+      type ITEM_TYPE_TEXT
+      text "Pure mode is off for this match."
+      textalign ALIGN_LEFT
+      textvalign VALIGN_CENTER
+      textscale .29
+      forecolor UI_MUTE
+      decoration
+      visible MENU_TRUE
+    }
+
+    itemDef
+    {
+      name advanced
+      rect 294 118 298 25
+      type ITEM_TYPE_MULTI
+      text "Dedicated"
       cvar "ui_dedicated"
       cvarFloatList { "No" 0 "LAN" 1 "Internet" 2 }
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(7*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
       textalign ALIGN_RIGHT
+      textalignx -166
       textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
-      action
-      {
-        play "sound/misc/menu1.wav"
-      }
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_FALSE
     }
 
     itemDef
     {
-      name expert
+      name advanced
+      rect 294 144 298 25
       type ITEM_TYPE_YESNO
-      text "Auto Download:"
+      text "Pure server"
+      cvar "sv_pure"
+      textalign ALIGN_RIGHT
+      textalignx -166
+      textvalign VALIGN_CENTER
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_FALSE
+    }
+
+    itemDef
+    {
+      name advanced
+      rect 294 170 298 25
+      type ITEM_TYPE_YESNO
+      text "Auto download"
       cvar "sv_allowdownload"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(8*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
       textalign ALIGN_RIGHT
+      textalignx -166
       textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
-      action
-      {
-        play "sound/misc/menu1.wav"
-      }
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_FALSE
     }
 
     itemDef
     {
-      name expert
-      type ITEM_TYPE_YESNO
-      text "Enable Voting:"
-      cvar "g_allowvote"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(9*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
-      textalign ALIGN_RIGHT
-      textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
-      action
-      {
-        play "sound/misc/menu1.wav"
-      }
-    }
-
-    itemDef
-    {
-      name normal
-      type ITEM_TYPE_MULTI
-      text "Bot Team:"
-      cvar "g_bot_team"
-      cvarFloatList { "Auto-Balance" 0 "Aliens Only" 1 "Humans Only" 2 }
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(10*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
-      textalign ALIGN_RIGHT
-      textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
-      action
-      {
-        play "sound/misc/menu1.wav"
-      }
-    }
-
-    itemDef
-    {
-      name expert
+      name advanced
+      rect 294 196 298 25
       type ITEM_TYPE_NUMERICFIELD
-      text "Minimum Ping:"
+      text "Min ping"
       cvar "sv_minping"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(11*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
+      maxChars 4
       textalign ALIGN_RIGHT
+      textalignx -166
       textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      maxchars 4
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_FALSE
     }
 
     itemDef
     {
-      name expert
+      name advanced
+      rect 294 222 298 25
       type ITEM_TYPE_NUMERICFIELD
-      text "Maximum Ping:"
+      text "Max ping"
       cvar "sv_maxping"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(12*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
+      maxChars 4
       textalign ALIGN_RIGHT
+      textalignx -166
       textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      maxchars 4
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_FALSE
     }
 
     itemDef
     {
-      name expert
-      type ITEM_TYPE_YESNO
-      text "Synchronous Client:"
-      cvar "g_synchronousclients"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(13*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
-      textalign ALIGN_RIGHT
-      textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
-      action
-      {
-        play "sound/misc/menu1.wav"
-      }
-    }
-
-    itemDef
-    {
-      name expert
+      name advanced
+      rect 294 248 298 25
       type ITEM_TYPE_NUMERICFIELD
-      text "Max Rate:"
+      text "Max rate"
       cvar "sv_maxrate"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(14*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
+      maxChars 7
       textalign ALIGN_RIGHT
+      textalignx -166
       textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      maxchars 4
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_FALSE
     }
 
     itemDef
     {
-      name expert
+      name advanced
+      rect 294 274 298 25
+      type ITEM_TYPE_YESNO
+      text "Sync clients"
+      cvar "g_synchronousclients"
+      textalign ALIGN_RIGHT
+      textalignx -166
+      textvalign VALIGN_CENTER
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_FALSE
+    }
+
+    itemDef
+    {
+      name advanced
+      rect 294 300 298 25
       type ITEM_TYPE_NUMERICFIELD
-      text "Zombie Time:"
+      text "Zombie time"
       cvar "sv_zombietime"
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(15*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
-      maxchars 4
+      maxChars 4
       textalign ALIGN_RIGHT
+      textalignx -166
       textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_FALSE
     }
 
     itemDef
     {
-      name expert
+      name advanced
+      rect 294 326 298 25
       type ITEM_TYPE_NUMERICFIELD
-      text "Reconnect Limit:"
+      text "Reconnect limit"
       cvar "sv_reconnectlimit"
-      maxchars 4
-      rect (OPTIONS_X+BORDER) (OPTIONS_Y+ELEM_OFF_Y+(16*ELEM_H)) (OPTIONS_W-(2*BORDER)) ELEM_H
+      maxChars 4
       textalign ALIGN_RIGHT
+      textalignx -166
       textvalign VALIGN_CENTER
-      textalignx ELEM_OFF_X
-      textscale .36
-      forecolor 1 1 1 1
-      visible MENU_TRUE
+      textscale .32
+      forecolor UI_LIGHT
+      visible MENU_FALSE
     }
 
-
-
-    // BACK BAR //
+    itemDef
+    {
+      name advanced
+      rect 294 354 300 24
+      type ITEM_TYPE_TEXT
+      text "Pure mode requires compatible QVMs."
+      textalign ALIGN_LEFT
+      textvalign VALIGN_CENTER
+      textscale .28
+      forecolor UI_MUTE
+      decoration
+      visible MENU_FALSE
+    }
 
     itemDef
     {
       name back
-      style WINDOW_STYLE_SHADER
-      background "ui/assets/backarrow.tga"
-      rect BC_X BC_Y ARROW_H ARROW_W
-      aspectBias ALIGN_LEFT
-      visible MENU_TRUE
-      action
-      {
-        play "sound/misc/menu4.wav";
-        close createserver
-      }
-
-      mouseEnter
-      {
-        hide back;
-        show back_alt
-      }
-    }
-
-    itemDef
-    {
-      name back_alt
-      style WINDOW_STYLE_SHADER
-      background "ui/assets/backarrow_alt.tga"
-      rect BC_X BC_Y ARROW_H ARROW_W
-      aspectBias ALIGN_LEFT
-      backcolor 0 0 0 0
-      forecolor 1 1 1 1
-      visible MENU_FALSE
+      rect 40 401 86 29
       type ITEM_TYPE_BUTTON
-
       text "Back"
-      textalign ALIGN_LEFT
+      textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textalignx ARROW_W
-      textscale .6
-
-      mouseExit
-      {
-        hide back_alt;
-        show back
-      }
-
-      action
-      {
-        play "sound/misc/menu4.wav";
-        close createserver
-      }
-    }
-
-
-
-
-    itemDef
-    {
-      name accept
-      style WINDOW_STYLE_SHADER
-      rect ((BC_X+BC_W)-ARROW_W) BC_Y ARROW_H ARROW_W
-      aspectBias ALIGN_RIGHT
-      background "ui/assets/forwardarrow.tga"
-      backcolor 0 0 0 0
-      forecolor 1 1 1 1
+      textscale .32
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      forecolor UI_LIGHT
+      onFocus { setcolor backcolor UI_CHOSEN }
+      leaveFocus { setcolor backcolor UI_SURFACE }
+      action { close createserver }
       visible MENU_TRUE
-      mouseEnter
-      {
-        hide accept;
-        show accept_alt
-      }
-
-      action
-      {
-        play "sound/misc/menu1.wav";
-        uiScript StartServer
-      }
     }
 
     itemDef
     {
-      name accept_alt
-      style WINDOW_STYLE_SHADER
-      rect ((BC_X+BC_W)-ARROW_W) BC_Y ARROW_H ARROW_W
-      aspectBias ALIGN_RIGHT
-      background "ui/assets/forwardarrow_alt.tga"
-      backcolor 0 0 0 0
+      name match
+      rect 440 401 160 29
       type ITEM_TYPE_BUTTON
-      forecolor 1 1 1 1
-      visible MENU_FALSE
-
-      text "Create"
-      textalign ALIGN_RIGHT
+      text "Play & host"
+      textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textalignx -ARROW_W
-      textscale .6
+      textscale .37
+      style WINDOW_STYLE_FILLED
+      backcolor UI_ACTION
+      forecolor UI_LIGHT
+      onFocus { setcolor backcolor UI_CHOSEN }
+      leaveFocus { setcolor backcolor UI_ACTION }
+      action { uiScript StartLocal }
+      visible MENU_TRUE
+    }
 
-      mouseExit
-      {
-        hide accept_alt;
-        show accept
-      }
-
-      action
-      {
-        play "sound/misc/menu1.wav";
-        uiScript StartServer
-      }
+    itemDef
+    {
+      name advanced
+      rect 440 401 160 29
+      type ITEM_TYPE_BUTTON
+      text "Start server"
+      textalign ALIGN_CENTER
+      textvalign VALIGN_CENTER
+      textscale .37
+      style WINDOW_STYLE_FILLED
+      backcolor UI_ACTION
+      forecolor UI_LIGHT
+      onFocus { setcolor backcolor UI_CHOSEN }
+      leaveFocus { setcolor backcolor UI_ACTION }
+      action { uiScript StartServer }
+      visible MENU_FALSE
     }
   }
 }

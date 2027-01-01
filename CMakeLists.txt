@@ -124,6 +124,10 @@ if(QUACK_USE_RENDERER_DLOPEN)
   list(APPEND QUACK_COMMON_DEFINES USE_RENDERER_DLOPEN)
 endif()
 
+if(QUACK_BUILD_GAME_DLLS)
+  set_property(SOURCE src/qcommon/vm.c APPEND PROPERTY COMPILE_DEFINITIONS QUACK_NATIVE_MODULES)
+endif()
+
 function(quackulous_target_defaults target)
   target_include_directories("${target}" PRIVATE ${QUACK_COMMON_INCLUDE_DIRS})
   target_compile_definitions("${target}" PRIVATE ${QUACK_COMMON_DEFINES})
@@ -161,6 +165,18 @@ if(QUACK_BUILD_CLIENT OR QUACK_BUILD_SERVER)
         ${_gamedata_pk3s} "${_stage}/${QUACK_BASEGAME}"
       VERBATIM
     )
+  endif()
+  # Build a loose flipbook from the local stock frames when available.
+  set(_flame_source "${CMAKE_CURRENT_SOURCE_DIR}/gamedata/base/data-1.1.0.pk3")
+  if(QUACK_BUILD_CLIENT AND EXISTS "${_flame_source}")
+    find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+      add_custom_command(TARGET quackulous-runtime-assets POST_BUILD
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate-flame-atlas.py"
+          --staged --source "${_flame_source}" --output "${_stage}/${QUACK_BASEGAME}/gfx/flame/atlas.tga"
+        VERBATIM
+      )
+    endif()
   endif()
 endif()
 
@@ -392,6 +408,19 @@ if(QUACK_BUILD_CLIENT AND BUILD_TESTING)
   )
 
   add_test(
+    NAME client_bot_defense_smoke
+    COMMAND powershell
+      -ExecutionPolicy Bypass
+      -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/startup-smoke.ps1"
+      -RuntimeRoot "$<TARGET_FILE_DIR:quackulous-client>"
+      -TestDefense
+  )
+  set_tests_properties(client_bot_defense_smoke PROPERTIES
+    LABELS "smoke;interactive;bots"
+    TIMEOUT 90
+  )
+
+  add_test(
     NAME client_renderer_bootstrap
     COMMAND powershell
       -ExecutionPolicy Bypass
@@ -540,7 +569,15 @@ if(QUACK_BUILD_SERVER AND BUILD_TESTING)
       -RuntimeRoot "$<TARGET_FILE_DIR:quackulous-dedicated>"
       -Builders -Map transit
   )
-  set_tests_properties(server_bot_progression_smoke server_bot_builders_smoke PROPERTIES
+  add_test(
+    NAME server_bot_strategy_smoke
+    COMMAND powershell
+      -ExecutionPolicy Bypass
+      -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bot-progression-smoke.ps1"
+      -RuntimeRoot "$<TARGET_FILE_DIR:quackulous-dedicated>"
+      -Strategy
+  )
+  set_tests_properties(server_bot_progression_smoke server_bot_builders_smoke server_bot_strategy_smoke PROPERTIES
     LABELS "smoke;server;bots;interactive"
     TIMEOUT 90
   )

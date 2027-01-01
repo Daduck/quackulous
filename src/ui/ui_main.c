@@ -1601,16 +1601,22 @@ static stage_t UI_GetCurrentHumanStage( void )
 UI_DrawInfoPane
 ===============
 */
-static void UI_DrawInfoPane( menuItem_t *item, rectDef_t *rect, float text_x, float text_y,
+static void UI_DrawInfoPane( menuItem_t *list, int count, int index,
+                             rectDef_t *rect, float text_x, float text_y,
                              float scale, int textalign, int textvalign, vec4_t color, int textStyle )
 {
   int         value = 0;
   const char  *s = "";
   char        *string = "";
 
-  int         class, credits;
+  menuItem_t  *item;
+  int         class = PCL_NONE, credits = 0;
   char        ui_currentClass[ MAX_STRING_CHARS ];
 
+  if( index < 0 || index >= count )
+    return;
+
+  item = &list[ index ];
   trap_Cvar_VariableStringBuffer( "ui_currentClass", ui_currentClass, MAX_STRING_CHARS );
 
   sscanf( ui_currentClass, "%d %d", &class, &credits );
@@ -1737,7 +1743,10 @@ static void UI_DrawSelectedMapPreview( rectDef_t *rect, float scale, vec4_t colo
 {
   int map = ui_selectedMap.integer;
 
-  if( map < 0 || map > uiInfo.mapCount )
+  if( uiInfo.mapCount <= 0 )
+    return;
+
+  if( map < 0 || map >= uiInfo.mapCount )
   {
     ui_selectedMap.integer = 0;
     trap_Cvar_Set( "ui_selectedMap", "0" );
@@ -1817,8 +1826,10 @@ static const char *UI_OwnerDrawText( int ownerDraw )
         s = numServers < 0 ? va( "Waiting for response%s", dots ) :
             va( "Getting info for %d servers (ESC to cancel)%s", numServers, dots );
       }
+      else if( !uiInfo.serverStatus.numDisplayServers )
+        s = "No servers found. Change source or refresh.";
       else
-        s = va( "Refresh Time: %s", UI_Cvar_VariableString( va( "ui_lastServerRefresh_%i", ui_netSource.integer ) ) );
+        s = va( "Last refresh: %s", UI_Cvar_VariableString( va( "ui_lastServerRefresh_%i", ui_netSource.integer ) ) );
 
       break;
 
@@ -1949,47 +1960,47 @@ static void UI_OwnerDraw( float x, float y, float w, float h,
   switch( ownerDraw )
   {
     case UI_TEAMINFOPANE:
-      UI_DrawInfoPane( &uiInfo.teamList[ uiInfo.teamIndex ],
+      UI_DrawInfoPane( uiInfo.teamList, uiInfo.teamCount, uiInfo.teamIndex,
                        &rect, text_x, text_y, scale, textalign, textvalign, foreColor, textStyle );
       break;
 
     case UI_ACLASSINFOPANE:
-      UI_DrawInfoPane( &uiInfo.alienClassList[ uiInfo.alienClassIndex ],
+      UI_DrawInfoPane( uiInfo.alienClassList, uiInfo.alienClassCount, uiInfo.alienClassIndex,
                        &rect, text_x, text_y, scale, textalign, textvalign, foreColor, textStyle );
       break;
 
     case UI_AUPGRADEINFOPANE:
-      UI_DrawInfoPane( &uiInfo.alienUpgradeList[ uiInfo.alienUpgradeIndex ],
+      UI_DrawInfoPane( uiInfo.alienUpgradeList, uiInfo.alienUpgradeCount, uiInfo.alienUpgradeIndex,
                        &rect, text_x, text_y, scale, textalign, textvalign, foreColor, textStyle );
       break;
 
     case UI_HITEMINFOPANE:
-      UI_DrawInfoPane( &uiInfo.humanItemList[ uiInfo.humanItemIndex ],
+      UI_DrawInfoPane( uiInfo.humanItemList, uiInfo.humanItemCount, uiInfo.humanItemIndex,
                        &rect, text_x, text_y, scale, textalign, textvalign, foreColor, textStyle );
       break;
 
     case UI_HBUYINFOPANE:
-      UI_DrawInfoPane( &uiInfo.humanArmouryBuyList[ uiInfo.humanArmouryBuyIndex ],
+      UI_DrawInfoPane( uiInfo.humanArmouryBuyList, uiInfo.humanArmouryBuyCount, uiInfo.humanArmouryBuyIndex,
                        &rect, text_x, text_y, scale, textalign, textvalign, foreColor, textStyle );
       break;
 
     case UI_HSELLINFOPANE:
-      UI_DrawInfoPane( &uiInfo.humanArmourySellList[ uiInfo.humanArmourySellIndex ],
+      UI_DrawInfoPane( uiInfo.humanArmourySellList, uiInfo.humanArmourySellCount, uiInfo.humanArmourySellIndex,
                        &rect, text_x, text_y, scale, textalign, textvalign, foreColor, textStyle );
       break;
 
     case UI_ABUILDINFOPANE:
-      UI_DrawInfoPane( &uiInfo.alienBuildList[ uiInfo.alienBuildIndex ],
+      UI_DrawInfoPane( uiInfo.alienBuildList, uiInfo.alienBuildCount, uiInfo.alienBuildIndex,
                        &rect, text_x, text_y, scale, textalign, textvalign, foreColor, textStyle );
       break;
 
     case UI_HBUILDINFOPANE:
-      UI_DrawInfoPane( &uiInfo.humanBuildList[ uiInfo.humanBuildIndex ],
+      UI_DrawInfoPane( uiInfo.humanBuildList, uiInfo.humanBuildCount, uiInfo.humanBuildIndex,
                        &rect, text_x, text_y, scale, textalign, textvalign, foreColor, textStyle );
       break;
 
     case UI_HELPINFOPANE:
-      UI_DrawInfoPane( &uiInfo.helpList[ uiInfo.helpIndex ],
+      UI_DrawInfoPane( uiInfo.helpList, uiInfo.helpCount, uiInfo.helpIndex,
                        &rect, text_x, text_y, scale, textalign, textvalign, foreColor, textStyle );
       break;
 
@@ -2505,7 +2516,7 @@ static void UI_LoadAlienUpgrades( void )
 {
   int     i, j = 0;
 
-  int     class, credits;
+  int     class = PCL_NONE, credits = 0;
   char    ui_currentClass[ MAX_STRING_CHARS ];
   stage_t stage = UI_GetCurrentAlienStage( );
 
@@ -2889,19 +2900,44 @@ static void UI_Update( const char *name )
 }
 
 //FIXME: lookup table
+// Inventory updates can shrink a feeder while the menu still has focus.
+static qboolean UI_ExecuteSelection( const menuItem_t *list, int count, int index )
+{
+  if( index < 0 || index >= count || !list[ index ].cmd )
+    return qfalse;
+
+  trap_Cmd_ExecuteText( EXEC_APPEND, list[ index ].cmd );
+  return qtrue;
+}
+
 static void UI_RunMenuScript( char **args )
 {
   const char *name, *name2;
   char buff[1024];
-  const char *cmd;
 
   if( String_Parse( args, &name ) )
   {
-    if( Q_stricmp( name, "StartServer" ) == 0 )
+    if( !Q_stricmp( name, "StartServer" ) || !Q_stricmp( name, "StartLocal" ) )
     {
-      trap_Cvar_SetValue( "dedicated", Com_Clamp( 0, 2, ui_dedicated.integer ) );
+      int map = ui_selectedMap.integer;
+      if( map < 0 || map >= uiInfo.mapCount || !uiInfo.mapList[map].mapLoadName ||
+          !uiInfo.mapList[map].mapLoadName[0] )
+        return;
+
+      if( !Q_stricmp( name, "StartLocal" ) )
+      {
+        // The local listen server uses our staged DLLs and loose menus.
+        // Leave the configured server action and remote pure checks intact.
+        trap_Cvar_Set( "dedicated", "0" );
+        trap_Cvar_Set( "sv_pure", "0" );
+        trap_Cvar_Set( "vm_game", "0" );
+        trap_Cvar_Set( "vm_cgame", "0" );
+        trap_Cvar_Set( "vm_ui", "0" );
+      }
+      else
+        trap_Cvar_SetValue( "dedicated", Com_Clamp( 0, 2, ui_dedicated.integer ) );
       trap_Cmd_ExecuteText( EXEC_APPEND, va( "wait ; wait ; map %s\n",
-                            uiInfo.mapList[ui_selectedMap.integer].mapLoadName ) );
+                            uiInfo.mapList[map].mapLoadName ) );
     }
     else if( Q_stricmp( name, "resetDefaults" ) == 0 )
     {
@@ -2913,6 +2949,10 @@ static void UI_RunMenuScript( char **args )
     }
     else if( Q_stricmp( name, "loadArenas" ) == 0 )
     {
+      // These match settings are normally registered only after the
+      // game module starts. Show its defaults on the first visit too.
+      trap_Cvar_Register( NULL, "g_bot_count", "0", 0 );
+      trap_Cvar_Register( NULL, "g_allowVote", "1", CVAR_ARCHIVE );
       UI_LoadArenas();
       Menu_SetFeederSelection( NULL, FEEDER_MAPS, 0, "createserver" );
     }
@@ -2974,40 +3014,33 @@ static void UI_RunMenuScript( char **args )
       UI_LoadTeams( );
     else if( Q_stricmp( name, "JoinTeam" ) == 0 )
     {
-      if( ( cmd = uiInfo.teamList[ uiInfo.teamIndex ].cmd ) )
-        trap_Cmd_ExecuteText( EXEC_APPEND, cmd );
+      UI_ExecuteSelection( uiInfo.teamList, uiInfo.teamCount, uiInfo.teamIndex );
     }
     else if( Q_stricmp( name, "LoadHumanItems" ) == 0 )
       UI_LoadHumanItems( );
     else if( Q_stricmp( name, "SpawnWithHumanItem" ) == 0 )
     {
-      if( ( cmd = uiInfo.humanItemList[ uiInfo.humanItemIndex ].cmd ) )
-        trap_Cmd_ExecuteText( EXEC_APPEND, cmd );
+      UI_ExecuteSelection( uiInfo.humanItemList, uiInfo.humanItemCount, uiInfo.humanItemIndex );
     }
     else if( Q_stricmp( name, "LoadAlienClasses" ) == 0 )
       UI_LoadAlienClasses( );
     else if( Q_stricmp( name, "SpawnAsAlienClass" ) == 0 )
     {
-      if( ( cmd = uiInfo.alienClassList[ uiInfo.alienClassIndex ].cmd ) )
-        trap_Cmd_ExecuteText( EXEC_APPEND, cmd );
+      UI_ExecuteSelection( uiInfo.alienClassList, uiInfo.alienClassCount, uiInfo.alienClassIndex );
     }
     else if( Q_stricmp( name, "LoadHumanArmouryBuys" ) == 0 )
       UI_LoadHumanArmouryBuys( );
     else if( Q_stricmp( name, "BuyFromArmoury" ) == 0 )
     {
-      if( ( cmd = uiInfo.humanArmouryBuyList[ uiInfo.humanArmouryBuyIndex ].cmd ) )
-        trap_Cmd_ExecuteText( EXEC_APPEND, cmd );
-
-      UI_InstallCaptureFunc( UI_ArmouryRefreshCb, NULL, 1000 );
+      if( UI_ExecuteSelection( uiInfo.humanArmouryBuyList, uiInfo.humanArmouryBuyCount, uiInfo.humanArmouryBuyIndex ) )
+        UI_InstallCaptureFunc( UI_ArmouryRefreshCb, NULL, 1000 );
     }
     else if( Q_stricmp( name, "LoadHumanArmourySells" ) == 0 )
       UI_LoadHumanArmourySells( );
     else if( Q_stricmp( name, "SellToArmoury" ) == 0 )
     {
-      if( ( cmd = uiInfo.humanArmourySellList[ uiInfo.humanArmourySellIndex ].cmd ) )
-        trap_Cmd_ExecuteText( EXEC_APPEND, cmd );
-
-      UI_InstallCaptureFunc( UI_ArmouryRefreshCb, NULL, 1000 );
+      if( UI_ExecuteSelection( uiInfo.humanArmourySellList, uiInfo.humanArmourySellCount, uiInfo.humanArmourySellIndex ) )
+        UI_InstallCaptureFunc( UI_ArmouryRefreshCb, NULL, 1000 );
     }
     else if( Q_stricmp( name, "LoadAlienUpgrades" ) == 0 )
     {
@@ -3020,22 +3053,19 @@ static void UI_RunMenuScript( char **args )
     }
     else if( Q_stricmp( name, "UpgradeToNewClass" ) == 0 )
     {
-      if( ( cmd = uiInfo.alienUpgradeList[ uiInfo.alienUpgradeIndex ].cmd ) )
-        trap_Cmd_ExecuteText( EXEC_APPEND, cmd );
+      UI_ExecuteSelection( uiInfo.alienUpgradeList, uiInfo.alienUpgradeCount, uiInfo.alienUpgradeIndex );
     }
     else if( Q_stricmp( name, "LoadAlienBuilds" ) == 0 )
       UI_LoadAlienBuilds( );
     else if( Q_stricmp( name, "BuildAlienBuildable" ) == 0 )
     {
-      if( ( cmd = uiInfo.alienBuildList[ uiInfo.alienBuildIndex ].cmd ) )
-        trap_Cmd_ExecuteText( EXEC_APPEND, cmd );
+      UI_ExecuteSelection( uiInfo.alienBuildList, uiInfo.alienBuildCount, uiInfo.alienBuildIndex );
     }
     else if( Q_stricmp( name, "LoadHumanBuilds" ) == 0 )
       UI_LoadHumanBuilds( );
     else if( Q_stricmp( name, "BuildHumanBuildable" ) == 0 )
     {
-      if( ( cmd = uiInfo.humanBuildList[ uiInfo.humanBuildIndex ].cmd ) )
-        trap_Cmd_ExecuteText( EXEC_APPEND, cmd );
+      UI_ExecuteSelection( uiInfo.humanBuildList, uiInfo.humanBuildCount, uiInfo.humanBuildIndex );
     }
     else if( Q_stricmp( name, "Say" ) == 0 )
     {
@@ -3901,7 +3931,10 @@ static void UI_FeederSelection( int feederID, int index )
     int actual, map;
     map = ui_selectedMap.integer;
 
-    if( uiInfo.mapList[map].cinematic >= 0 )
+    if( index < 0 || index >= uiInfo.mapCount )
+      return;
+
+    if( map >= 0 && map < uiInfo.mapCount && uiInfo.mapList[map].cinematic >= 0 )
     {
       trap_CIN_StopCinematic( uiInfo.mapList[map].cinematic );
       uiInfo.mapList[map].cinematic = -1;
@@ -4236,7 +4269,10 @@ void UI_KeyEvent( int key, qboolean down )
     if( menu )
     {
       if( key == K_ESCAPE && down && !Menus_AnyFullScreenVisible() )
-        Menus_CloseAll( );
+      {
+        if( !Menus_CloseComboBox( ) )
+          Menus_CloseAll( );
+      }
       else
         Menu_HandleKey( menu, key, down );
     }

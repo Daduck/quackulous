@@ -181,7 +181,13 @@ static void RB_SurfaceSprite( void ) {
 		VectorSubtract( vec3_origin, left, left );
 	}
 
-	RB_AddQuadStamp( backEnd.currentEntity->e.origin, left, up, backEnd.currentEntity->e.shaderRGBA );
+	if ( backEnd.currentEntity->e.renderfx & RF_SPRITE_ATLAS ) {
+		refEntity_t *sprite = &backEnd.currentEntity->e;
+		RB_AddQuadStampExt( sprite->origin, left, up, sprite->shaderRGBA,
+			sprite->axis[0][0], sprite->axis[0][1], sprite->axis[1][0], sprite->axis[1][1] );
+	} else {
+		RB_AddQuadStamp( backEnd.currentEntity->e.origin, left, up, backEnd.currentEntity->e.shaderRGBA );
+	}
 }
 
 

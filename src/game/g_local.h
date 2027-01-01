@@ -546,6 +546,21 @@ typedef struct
   int          powerValue;
 } buildLog_t;
 
+typedef enum
+{
+  BOT_TEAM_AUTO, BOT_TEAM_ATTACK, BOT_TEAM_DEFEND, BOT_TEAM_RALLY
+} botTeamMode_t;
+
+typedef struct
+{
+  botTeamMode_t order;
+  int           orderExpires;
+  int           nextOrderTime;
+  botTeamMode_t lastMode;
+  botTeamMode_t lastOrder;
+  qboolean      lastAlert;
+} botTeamPlan_t;
+
 //
 // this structure is cleared as each map is entered
 //
@@ -585,6 +600,7 @@ typedef struct
 
   int               numConnectedClients;
   int               nextBotAdjustment;         // pace quota changes and back off on refusal
+  botTeamPlan_t     botPlans[ NUM_TEAMS ];
   int               numNonSpectatorClients;       // includes connecting clients
   int               numPlayingClients;            // connected, non-spectators
   int               sortedClients[MAX_CLIENTS];   // sorted by score
@@ -1139,6 +1155,7 @@ extern  vmCvar_t  pmove_msec;
 extern  vmCvar_t  g_bot_count;
 extern  vmCvar_t  g_bot_team;
 extern  vmCvar_t  g_bot_skill;
+extern  vmCvar_t  g_debugBots;
 
 extern  vmCvar_t  g_alienBuildPoints;
 extern  vmCvar_t  g_alienBuildQueueTime;
@@ -1268,5 +1285,6 @@ void      Bot_Remove( int clientNum );
 void      Cmd_AddBot_f( gentity_t *ent );
 void      Cmd_RemoveBot_f( gentity_t *ent );
 void      Bot_Think( gentity_t *ent );
+void      Bot_TeamOrder( team_t team, const char *message );
 void      G_CheckBotCount( void );
 

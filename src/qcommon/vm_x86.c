@@ -523,6 +523,12 @@ int EmitCallDoSyscall(vm_t *vm)
 	EmitRexString(0x48, "89 E5");		// mov ebp, esp
 	EmitRexString(0x48, "83 E4 F0");	// and esp, 0xFFFFFFF0
 			
+#if defined(_WIN64)
+	// Every Win64 caller supplies four home slots, even for void(void).
+	// Keep them below the saved VM registers. Restoring rsp from rbp
+	// below releases these slots along with any alignment padding.
+	EmitString("48 83 EC 20");		// sub rsp, 32
+#endif
 	// call the syscall wrapper function DoSyscall()
 
 	EmitString("FF D2");			// call edx

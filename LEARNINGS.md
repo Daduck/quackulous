@@ -204,3 +204,15 @@
   - The native renderer's point-light query reads the BSP light grid. Collect cgame light submissions separately, reset on scene clear and submit all particle lights before shading the particles. The existing polygon syscall accepts fans. Quads sharing both edge vertices avoid breaks without a VM API change.
   - Transit starts with both cores and spawns but lacks an Armoury and Acid Tubes. Check the game's `Construct` records to verify placement. Spawn or selection logs alone do not prove construction. Tremor already supplies many early structures.
   - Virtual bots have no peer to acknowledge reliable commands or receive snapshots. Release their slots after game-side disconnect and before restarting the VM. During the initial settling frames a listen server can add bots before its host joins. Keep private slots and one host slot available, and pace quota changes to limit broadcasts to real clients.
+
+### 2027-01-01 — IQM rotations, flame frames and bot tests
+
+- Interpolating skinning matrices can shrink a rotating limb. Blend local rotations along the shorter quaternion arc, accumulate parents and use the resulting joint transform for tags. Multiply by the inverse bind only for skinning. The arc can extend past both endpoint boxes, so blended frames currently use conservative clipping.
+- A packed particle definition can shadow a loose file. Matching the complete shader sequence after parsing lets the original effect keep its frame timing. The sheet uses half-texel insets without mipmaps to avoid bleeding between cells.
+- The local client drains its command buffer twice per frame. With `fixedtime 25`, allow about 80 wait counts per simulated second. The defense test must allow for both the team order cooldown and the longer alert after the last hit.
+
+### 2027-01-01 — Local hosting and the Windows x64 VM
+
+- A compiled VM store failed with the data base register pointing into the operand stack. A headless game VM reproduced the fault. The generated caller must reserve 32 bytes of Win64 home space after stack alignment before calling DoSyscall. Restoring the saved stack pointer releases that space.
+- Pure connections require packaged bytecode even when the profile requests a native UI. The original 1.1 UI then reports a missing ui/menus.txt. An error inside UI_INIT can disconnect and unload the UI. Publish the VM for callbacks only after initialization succeeds.
+- The server browser and host menu opt into compact layout before aspect compensation. Transform item rectangles, type sizes and list metrics together so mouse coordinates still match the controls. Leave the full-screen background and other menus unchanged.

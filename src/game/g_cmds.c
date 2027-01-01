@@ -941,6 +941,12 @@ void G_Say( gentity_t *ent, saymode_t mode, const char *chatText )
     other = &g_entities[ j ];
     G_SayTo( ent, other, mode, text );
   }
+
+  // Only process messages that passed the ordinary mute, flood and
+  // censorship checks. A spectator has no team to command.
+  if( mode == SAY_TEAM && ent && !( ent->r.svFlags & SVF_BOT ) &&
+      !strcmp( text, chatText ) )
+    Bot_TeamOrder( ent->client->pers.teamSelection, text );
 }
 
 /*

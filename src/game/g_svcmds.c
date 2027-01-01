@@ -368,6 +368,7 @@ static void Svcmd_TeamMessage_f( void )
 
   G_TeamCommand( team, va( "chat -1 %d \"%s\"", SAY_TEAM, ConcatArgs( 2 ) ) );
   G_LogPrintf( "SayTeam: -1 \"console\": %s\n", ConcatArgs( 2 ) );
+  Bot_TeamOrder( team, ConcatArgs( 2 ) );
 }
 
 static void Svcmd_CenterPrint_f( void )

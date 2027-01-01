@@ -1,24 +1,24 @@
 #include "ui/menudef.h"
+#include "ui/ingame_style.h"
 
 {
-  \\ INGAME GAME BOX \\
 
-#define W           320
-#define H           310
-#define X           10
-#define Y           60
-#define BORDER      10
+#define W           440
+#define H           334
+#define X           12
+#define Y           56
+#define BORDER      12
 
-#define TOPBUTT_W   80
+#define TOPBUTT_W   ((W-(2*BORDER))/3)
 #define TOPBUTT_H   30
 
-#define SIDEBUTT_W  50
-#define SIDEBUTT_H  25
+#define SIDEBUTT_W  74
+#define SIDEBUTT_H  28
 
 #define MAP_X       (SIDEBUTT_W+BORDER)
 #define MAP_Y       ((2*BORDER)+TOPBUTT_H)
-#define MAP_W       124
-#define MAP_H       93
+#define MAP_W       150
+#define MAP_H       113
 #define MAPLIST_X   MAP_X
 #define MAPLIST_Y   ((3*BORDER)+TOPBUTT_H+MAP_H)
 #define MAPLIST_W   (W-((2*BORDER)+SIDEBUTT_W))
@@ -26,24 +26,24 @@
 #define MAPBUTT_X   (MAP_X+MAP_W+BORDER)
 #define MAPBUTT_Y   MAP_Y
 #define MAPBUTT_W   (W-(MAPBUTT_X+BORDER))
-#define MAPBUTT_H   20
+#define MAPBUTT_H   22
 
 #define PBUTT_X     MAP_X
 #define PBUTT_Y     (H-((2*PBUTT_H)+BORDER))
 #define PBUTT_W     (W-((2*BORDER)+SIDEBUTT_W))
-#define PBUTT_H     45
+#define PBUTT_H     52
 #define PLIST_X     PBUTT_X
 #define PLIST_Y     ((2*BORDER)+TOPBUTT_H)
 #define PLIST_W     PBUTT_W
 #define PLIST_H     ((H-((4*BORDER)+(2*PBUTT_H)+TOPBUTT_H)))
 
-#define PLAYER_C    0.7
-#define IGN_C       0.15
-#define IGNY_C      0.15
-#define IGNHEAD_H   15
+#define PLAYER_C    0.60
+#define IGN_C       0.18
+#define IGNY_C      0.22
+#define IGNHEAD_H   21
 #define IGNHEAD_Y   ((2*BORDER)+TOPBUTT_H)
 #define IGNBUTT_W   ((W-(2*BORDER))/2)
-#define IGNBUTT_H   25
+#define IGNBUTT_H   30
 #define IGNBUTT_X   BORDER
 #define IGNBUTT_Y   (H-(BORDER+IGNBUTT_H))
 #define IGNORE_W    (W-(2*BORDER))
@@ -54,8 +54,8 @@
 #define IGNORE_TOFF 5
 
 #define INFO_Y      ((2*BORDER)+TOPBUTT_H+10)
-#define INFOELEM_H  15
-#define INFO_OFF    (0-(W-90))
+#define INFOELEM_H  24
+#define INFO_OFF    (0-(W-160))
 
   menuDef
   {
@@ -64,7 +64,7 @@
     fullscreen MENU_FALSE
     outOfBoundsClick      // this closes the window if it gets a click out of the rectangle
     rect X Y W H
-    focusColor 1 .75 0 1
+    focusColor UI_CYAN
     aspectBias ALIGN_LEFT
     onopen
     {
@@ -75,9 +75,8 @@
       show vote;
       show mapvote;
 
-      setitemcolor voteBtn       forecolor 0.2 0.2 0.2 1.0;
-      setitemcolor ignoreBtn     forecolor 1.0 1.0 1.0 1.0;
-      setitemcolor infoBtn      forecolor 1.0 1.0 1.0 1.0
+      setitemcolor menuGrp backcolor UI_SURFACE;
+      setitemcolor voteBtn backcolor UI_CHOSEN
     }
 
     itemDef
@@ -85,28 +84,29 @@
       name window
       rect 0 0 W H
       style WINDOW_STYLE_FILLED
-      backcolor 0 0 0 1
+      backcolor UI_PANEL
       visible MENU_TRUE
       decoration
 
       border WINDOW_BORDER_FULL
       borderSize 1.0
-      borderColor 0.5 0.5 0.5 1
+      bordercolor UI_LINE
     }
 
     //Section menus
     itemDef
     {
       name voteBtn
-      text "Vote"
+      text "VOTE"
       group menuGrp
-      style WINDOW_STYLE_EMPTY
-      rect (W-((3*TOPBUTT_W)+BORDER)) BORDER TOPBUTT_W TOPBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect (W-((3*TOPBUTT_W)+BORDER)) BORDER (TOPBUTT_W-2) TOPBUTT_H
       type ITEM_TYPE_BUTTON
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .35
-      forecolor 1 1 1 1
+      textscale .34
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -115,24 +115,24 @@
         show vote;
         show mapvote;
 
-        setitemcolor infoBtn      forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor voteBtn  forecolor 0.2 0.2 0.2 1.0;
-        setitemcolor ignoreBtn    forecolor 1.0 1.0 1.0 1.0
+        setitemcolor menuGrp backcolor UI_SURFACE;
+        setitemcolor voteBtn backcolor UI_CHOSEN
       }
     }
 
     itemDef
     {
       name ignoreBtn
-      text "Ignore"
+      text "IGNORE"
       group menuGrp
-      style WINDOW_STYLE_EMPTY
-      rect (W-((2*TOPBUTT_W)+BORDER)) BORDER TOPBUTT_W TOPBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect (W-((2*TOPBUTT_W)+BORDER)) BORDER (TOPBUTT_W-2) TOPBUTT_H
       type ITEM_TYPE_BUTTON
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .35
-      forecolor 1 1 1 1
+      textscale .34
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -140,24 +140,24 @@
         hide gameGrp;
         show ignore;
 
-        setitemcolor infoBtn      forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor voteBtn  forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor ignoreBtn    forecolor 0.2 0.2 0.2 1.0
+        setitemcolor menuGrp backcolor UI_SURFACE;
+        setitemcolor ignoreBtn backcolor UI_CHOSEN
       }
     }
 
     itemDef
     {
       name infoBtn
-      text "Info"
+      text "INFO"
       group menuGrp
-      style WINDOW_STYLE_EMPTY
-      rect (W-((1*TOPBUTT_W)+BORDER)) BORDER TOPBUTT_W TOPBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect (W-((1*TOPBUTT_W)+BORDER)) BORDER (TOPBUTT_W-2) TOPBUTT_H
       type ITEM_TYPE_BUTTON
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .35
-      forecolor 1 1 1 1
+      textscale .34
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -165,9 +165,8 @@
         hide gameGrp;
         show info;
 
-        setitemcolor infoBtn      forecolor 0.2 0.2 0.2 1.0;
-        setitemcolor voteBtn  forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor ignoreBtn    forecolor 1.0 1.0 1.0 1.0
+        setitemcolor menuGrp backcolor UI_SURFACE;
+        setitemcolor infoBtn backcolor UI_CHOSEN
       }
     }
 
@@ -180,13 +179,15 @@
       name vote
       text "Map"
       group gameGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -202,13 +203,15 @@
       name vote
       text "Players"
       group gameGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+SIDEBUTT_H) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+SIDEBUTT_H) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -225,13 +228,15 @@
       name vote
       text "Team"
       group gameGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+(2*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(2*SIDEBUTT_H)) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -255,10 +260,10 @@
       rect PBUTT_X (PBUTT_Y+PBUTT_H) PBUTT_W PBUTT_H
       textalign ALIGN_LEFT
       textvalign VALIGN_CENTER
-      textscale .25
+      textscale .30
       outlinecolor .2 .2 .2 .5
       backcolor 0 0 0 0
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       border WINDOW_BORDER_NONE
       bordercolor 0 0 0 0
       visible MENU_FALSE
@@ -273,7 +278,7 @@
       ownerdraw UI_SELECTEDMAPPREVIEW
       rect MAP_X MAP_Y MAP_W MAP_H
       border WINDOW_BORDER_FULL
-      bordercolor .5 .5 .5 .5
+      bordercolor UI_LINE
       visible MENU_FALSE
     }
 
@@ -283,17 +288,17 @@
       group gameGrp
       rect MAPLIST_X MAPLIST_Y MAPLIST_W MAPLIST_H
       type ITEM_TYPE_LISTBOX
-      style WINDOW_STYLE_EMPTY
+      style WINDOW_STYLE_FILLED
       elementwidth 120
-      elementheight 15
-      textscale .225
+      elementheight 20
+      textscale .28
       elementtype LISTBOX_TEXT
       feeder FEEDER_MAPS
       border WINDOW_BORDER_FULL
-      bordercolor   0.5 0.5 0.5 0.5
-      forecolor     1   1   1   1
-      backcolor     0.2 0.2 0.2 1
-      outlinecolor  0.1 0.1 0.1 0.5
+      bordercolor UI_LINE
+      forecolor UI_LIGHT
+      backcolor UI_SURFACE
+      outlinecolor UI_ROW
       visible MENU_FALSE
       doubleclick
       {
@@ -309,11 +314,11 @@
       group gameGrp
       text "Load Selected Map"
       type ITEM_TYPE_BUTTON
-      textscale .25
+      textscale .30
       rect MAPBUTT_X MAPBUTT_Y MAPBUTT_W MAPBUTT_H
       textalign ALIGN_LEFT
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -327,13 +332,13 @@
     {
       name mapvote
       group gameGrp
-      text "Load Selected Map Next"
+      text "Play Selected Map Next"
       type ITEM_TYPE_BUTTON
-      textscale .25
+      textscale .30
       rect MAPBUTT_X (MAPBUTT_Y+MAPBUTT_H) MAPBUTT_W MAPBUTT_H
       textalign ALIGN_LEFT
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -349,11 +354,11 @@
       group gameGrp
       text "Restart Current Map"
       type ITEM_TYPE_BUTTON
-      textscale .25
+      textscale .30
       rect MAPBUTT_X (MAPBUTT_Y+(2*MAPBUTT_H)) MAPBUTT_W MAPBUTT_H
       textalign ALIGN_LEFT
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -369,11 +374,11 @@
       group gameGrp
       text "Begin Sudden Death"
       type ITEM_TYPE_BUTTON
-      textscale .25
+      textscale .30
       rect MAPBUTT_X (MAPBUTT_Y+(3*MAPBUTT_H)) MAPBUTT_W MAPBUTT_H
       textalign ALIGN_LEFT
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -389,11 +394,11 @@
       group gameGrp
       text "End Match In Draw"
       type ITEM_TYPE_BUTTON
-      textscale .25
+      textscale .30
       rect MAPBUTT_X (MAPBUTT_Y+(4*MAPBUTT_H)) MAPBUTT_W MAPBUTT_H
       textalign ALIGN_LEFT
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -409,18 +414,18 @@
       name playervote
       group gameGrp
       rect PLIST_X PLIST_Y PLIST_W PLIST_H
-      style WINDOW_STYLE_EMPTY
+      style WINDOW_STYLE_FILLED
       type ITEM_TYPE_LISTBOX
       elementwidth 120
-      elementheight 15
-      textscale .225
+      elementheight 20
+      textscale .28
       elementtype LISTBOX_TEXT
       feeder FEEDER_PLAYER_LIST
       border WINDOW_BORDER_FULL
-      bordercolor   0.5 0.5 0.5 0.5
-      forecolor     1   1   1   1
-      backcolor     0.2 0.2 0.2 1
-      outlinecolor  0.1 0.1 0.1 0.5
+      bordercolor UI_LINE
+      forecolor UI_LIGHT
+      backcolor UI_SURFACE
+      outlinecolor UI_ROW
       visible MENU_FALSE
     }
 
@@ -430,11 +435,11 @@
       group gameGrp
       text "Mute Player"
       type ITEM_TYPE_BUTTON
-      textscale .25
-      rect PBUTT_X PBUTT_Y (PBUTT_W/2) PBUTT_H
+      textscale .30
+      rect PBUTT_X PBUTT_Y (PBUTT_W/2) (PBUTT_H/2)
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -448,13 +453,13 @@
     {
       name playervote
       group gameGrp
-      text "Un-Mute Player"
+      text "Unmute Player"
       type ITEM_TYPE_BUTTON
-      textscale .25
-      rect (PBUTT_X+(PBUTT_W/2)) PBUTT_Y (PBUTT_W/2) PBUTT_H
+      textscale .30
+      rect (PBUTT_X+(PBUTT_W/2)) PBUTT_Y (PBUTT_W/2) (PBUTT_H/2)
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -470,11 +475,11 @@
       group gameGrp
       text "Kick Player"
       type ITEM_TYPE_BUTTON
-      textscale .25
-      rect PBUTT_X (PBUTT_Y+(PBUTT_H/2)) PBUTT_W PBUTT_H
+      textscale .30
+      rect PBUTT_X (PBUTT_Y+(PBUTT_H/2)) PBUTT_W (PBUTT_H/2)
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -491,18 +496,18 @@
       name teamvote
       group gameGrp
       rect PLIST_X PLIST_Y PLIST_W PLIST_H
-      style WINDOW_STYLE_EMPTY
+      style WINDOW_STYLE_FILLED
       type ITEM_TYPE_LISTBOX
       elementwidth 120
-      elementheight 15
-      textscale .225
+      elementheight 20
+      textscale .28
       elementtype LISTBOX_TEXT
       feeder FEEDER_TEAM_LIST
       border WINDOW_BORDER_FULL
-      bordercolor   0.5 0.5 0.5 0.5
-      forecolor     1   1   1   1
-      backcolor     0.2 0.2 0.2 1
-      outlinecolor  0.1 0.1 0.1 0.5
+      bordercolor UI_LINE
+      forecolor UI_LIGHT
+      backcolor UI_SURFACE
+      outlinecolor UI_ROW
       visible MENU_FALSE
     }
 
@@ -512,11 +517,11 @@
       group gameGrp
       text "Kick Teammate"
       type ITEM_TYPE_BUTTON
-      textscale .25
-      rect PBUTT_X PBUTT_Y (PBUTT_W/2) PBUTT_H
+      textscale .30
+      rect PBUTT_X PBUTT_Y (PBUTT_W/2) (PBUTT_H/2)
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -530,13 +535,13 @@
     {
       name teamvote
       group gameGrp
-      text "Deny Building For Teammate"
+      text "Deny Building"
       type ITEM_TYPE_BUTTON
-      textscale .25
-      rect (PBUTT_X+(PBUTT_W/2)) PBUTT_Y (PBUTT_W/2) PBUTT_H
+      textscale .30
+      rect (PBUTT_X+(PBUTT_W/2)) PBUTT_Y (PBUTT_W/2) (PBUTT_H/2)
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -550,14 +555,14 @@
     {
       name teamvote
       group gameGrp
-      text "Allow Building For Teammate"
+      text "Allow Building"
       type ITEM_TYPE_BUTTON
-      textscale .25
-      rect 110 215 150 20
-      rect PBUTT_X (PBUTT_Y+(PBUTT_H/2)) (PBUTT_W/2) PBUTT_H
+      textscale .30
+
+      rect PBUTT_X (PBUTT_Y+(PBUTT_H/2)) (PBUTT_W/2) (PBUTT_H/2)
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -573,11 +578,11 @@
       group gameGrp
       text "Admit Defeat"
       type ITEM_TYPE_BUTTON
-      textscale .25
-      rect (PBUTT_X+(PBUTT_W/2)) (PBUTT_Y+(PBUTT_H/2)) (PBUTT_W/2) PBUTT_H
+      textscale .30
+      rect (PBUTT_X+(PBUTT_W/2)) (PBUTT_Y+(PBUTT_H/2)) (PBUTT_W/2) (PBUTT_H/2)
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -599,7 +604,7 @@
       textalignx IGNORE_TOFF
       visible MENU_FALSE
       type ITEM_TYPE_TEXT
-      textscale .225
+      textscale .28
     }
     itemDef
     {
@@ -611,7 +616,7 @@
       textvalign VALIGN_CENTER
       visible MENU_FALSE
       type ITEM_TYPE_TEXT
-      textscale .225
+      textscale .28
     }
     itemDef
     {
@@ -623,7 +628,7 @@
       textvalign VALIGN_CENTER
       visible MENU_FALSE
       type ITEM_TYPE_TEXT
-      textscale .225
+      textscale .28
     }
     itemDef
     {
@@ -631,16 +636,16 @@
       group gameGrp
       rect IGNORE_X IGNORE_Y IGNORE_W IGNORE_H
       type ITEM_TYPE_LISTBOX
-      style WINDOW_STYLE_EMPTY
+      style WINDOW_STYLE_FILLED
       elementwidth 120
-      elementheight 16
-      textscale .225
+      elementheight 20
+      textscale .28
       border WINDOW_BORDER_FULL
       bordersize 1
-      bordercolor .5 .5 .5 1
-      forecolor 1 1 1 1
-      backcolor     0.2 0.2 0.2 1
-      outlinecolor  0.1 0.1 0.1 0.5
+      bordercolor UI_LINE
+      forecolor UI_LIGHT
+      backcolor UI_SURFACE
+      outlinecolor UI_ROW
       elementtype LISTBOX_TEXT
       feeder FEEDER_IGNORE_LIST
       visible MENU_FALSE
@@ -665,8 +670,8 @@
       type ITEM_TYPE_BUTTON
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -685,8 +690,8 @@
       type ITEM_TYPE_BUTTON
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -709,8 +714,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx INFO_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
     }
@@ -727,8 +732,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx INFO_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
     }
@@ -745,8 +750,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx INFO_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
     }
@@ -763,8 +768,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx INFO_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
     }
@@ -781,8 +786,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx INFO_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
     }
@@ -799,8 +804,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx INFO_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
     }
@@ -817,8 +822,8 @@
       cvar ui_serverinfo_friendlyFire
       textvalign VALIGN_CENTER
       textalignx INFO_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
     }
@@ -835,8 +840,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx INFO_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
     }
@@ -853,8 +858,42 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx INFO_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
+      visible MENU_FALSE
+      decoration
+    }
+
+    // Each marker follows its page through the existing show/hide groups.
+    itemDef
+    {
+      name mapvote
+      group gameGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(0*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name playervote
+      group gameGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(1*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name teamvote
+      group gameGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(2*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
       visible MENU_FALSE
       decoration
     }

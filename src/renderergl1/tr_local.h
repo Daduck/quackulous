@@ -605,7 +605,8 @@ typedef struct {
 
 	int		*jointParents;
 	float		*jointMats;
-	float		*poseMats;
+	float		*inverseBind;
+	iqmTransform_t	*poses;
 	float		*bounds;
 	char		*names;
 } iqmData_t;

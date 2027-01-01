@@ -35,7 +35,6 @@ typedef struct scrollInfo_s
   int nextScrollTime;
   int nextAdjustTime;
   int adjustValue;
-  int scrollKey;
   float xStart;
   float yStart;
   itemDef_t *item;
@@ -78,6 +77,8 @@ int openMenuCount = 0;
 
 #define DOUBLE_CLICK_DELAY 300
 static int lastListBoxClickTime = 0;
+static itemDef_t *lastClickedList;
+static int lastClickedRow, lastClickedButton;
 
 itemDataType_t Item_DataType( itemDef_t *item );
 void Item_RunScript( itemDef_t *item, const char *s );
@@ -1270,6 +1271,43 @@ void Menu_AspectCompensate( menuDef_t *menu )
   }
 }
 
+// Scale client rectangles before aspect correction so hit tests, focus and
+// painting all use the same coordinates. Keep the backdrop full screen.
+static void Menu_CompactLayout( menuDef_t *menu )
+{
+  int i, j;
+  float scale;
+
+  if( DC->glconfig.vidHeight <= 1080 )
+    return;
+
+  scale = Com_Clamp( .72f, 1.0f, sqrtf( 1080.0f / DC->glconfig.vidHeight ) );
+  for( i = 0; i < menu->itemCount; i++ )
+  {
+    itemDef_t *item = menu->items[ i ];
+    rectDef_t *rect = &item->window.rectClient;
+
+    rect->x = 320 + ( rect->x - 320 ) * scale;
+    rect->y = 240 + ( rect->y - 240 ) * scale;
+    rect->w *= scale;
+    rect->h *= scale;
+    item->textscale *= scale;
+    item->textalignx *= scale;
+    item->textaligny *= scale;
+    if( Item_IsListBox( item ) && item->typeData.list )
+    {
+      listBoxDef_t *list = item->typeData.list;
+      list->elementHeight *= scale;
+      list->elementWidth *= scale;
+      for( j = 0; j < list->numColumns; j++ )
+      {
+        list->columnInfo[j].pos = (int)( list->columnInfo[j].pos * scale + .5f );
+        list->columnInfo[j].width = (int)( list->columnInfo[j].width * scale + .5f );
+      }
+    }
+  }
+}
+
 void Menu_PostParse( menuDef_t *menu )
 {
   int i, j;
@@ -1284,6 +1322,9 @@ void Menu_PostParse( menuDef_t *menu )
     menu->window.rect.w = 640;
     menu->window.rect.h = 480;
   }
+
+  if( menu->fullScreen && menu->compact )
+    Menu_CompactLayout( menu );
 
   Menu_AspectCompensate( menu );
   Menu_UpdatePosition( menu );
@@ -1526,7 +1567,9 @@ void Menu_ShowItemByName( menuDef_t *menu, const char *p, qboolean bShow )
         item->window.flags |= WINDOW_VISIBLE;
       else
       {
-        item->window.flags &= ~WINDOW_VISIBLE;
+        item->window.flags &= ~( WINDOW_VISIBLE | WINDOW_HASFOCUS );
+        if( g_comboBoxItem == item )
+          g_comboBoxItem = NULL;
         // stop cinematics playing in the window
 
         if( item->window.cinematic >= 0 )
@@ -1608,6 +1651,15 @@ void Menus_CloseByName( const char *p )
   Menus_Close( Menus_FindByName( p ) );
 }
 
+qboolean Menus_CloseComboBox( void )
+{
+  if( !g_comboBoxItem )
+    return qfalse;
+
+  g_comboBoxItem = NULL;
+  return qtrue;
+}
+
 void Menus_CloseAll( void )
 {
   int i;
@@ -1616,7 +1668,7 @@ void Menus_CloseAll( void )
   if( openMenuCount > 0 )
   {
     for( i = openMenuCount; i > 0; i-- )
-      Menus_Close( menuStack[ i ] );
+      Menus_Close( menuStack[ i - 1 ] );
 
     openMenuCount = 0;
   }
@@ -1797,7 +1849,12 @@ void Script_SetFocus( itemDef_t *item, char **args )
 
     if( focusItem && !( focusItem->window.flags & WINDOW_DECORATION ) )
     {
-      Menu_ClearFocus( item->parent );
+      menuDef_t *menu = item->parent;
+      int i;
+      Menu_ClearFocus( menu );
+      for( i = 0; i < menu->itemCount; i++ )
+        if( menu->items[ i ] == focusItem )
+          menu->cursorItem = i;
       focusItem->window.flags |= WINDOW_HASFOCUS;
 
       if( focusItem->onFocus )
@@ -2917,15 +2974,25 @@ qboolean Item_ListBox_HandleKey( itemDef_t *item, int key, qboolean down, qboole
   int count = DC->feederCount( item->feederID );
   int viewmax;
 
-  if( force || ( Rect_ContainsPoint( &item->window.rect, DC->cursorx, DC->cursory ) &&
-      item->window.flags & WINDOW_HASFOCUS ) )
+  qboolean mouse = key == K_MOUSE1 || key == K_MOUSE2 ||
+                   key == K_MWHEELUP || key == K_MWHEELDOWN;
+
+  if( force || ( ( item->window.flags & WINDOW_HASFOCUS ) &&
+      ( !mouse || Rect_ContainsPoint( &item->window.rect, DC->cursorx, DC->cursory ) ) ) )
   {
-    viewmax = Item_ListBox_NumItemsForItemHeight( item );
+    viewmax = MAX( 1, Item_ListBox_NumItemsForItemHeight( item ) );
+    if( key != K_MOUSE1 && key != K_MOUSE2 )
+      lastClickedList = NULL;
 
     switch( key )
     {
       case K_MOUSE1:
       case K_MOUSE2:
+        // The visible rows may have scrolled beneath a stationary pointer.
+        Item_ListBox_MouseEnter( item, DC->cursorx, DC->cursory );
+        if( itemCapture == item || listPtr->cursorPos < 0 ||
+            ( item->window.flags & ( WINDOW_LB_PGUP | WINDOW_LB_PGDN ) ) )
+          lastClickedList = NULL;
         if( item->window.flags & WINDOW_LB_UPARROW )
           Item_ListBox_SetStartPos( item, listPtr->startPos - 1 );
         else if( item->window.flags & WINDOW_LB_DOWNARROW )
@@ -2942,7 +3009,7 @@ qboolean Item_ListBox_HandleKey( itemDef_t *item, int key, qboolean down, qboole
           qboolean runDoubleClick = qfalse;
 
           // Mouse isn't over an item
-          if( listPtr->cursorPos < 0 )
+          if( listPtr->cursorPos < 0 || listPtr->cursorPos >= count )
             break;
 
           if( item->cursorPos != listPtr->cursorPos )
@@ -2951,7 +3018,12 @@ qboolean Item_ListBox_HandleKey( itemDef_t *item, int key, qboolean down, qboole
             DC->feederSelection( item->feederID, item->cursorPos );
           }
 
-          runDoubleClick = DC->realTime < lastListBoxClickTime && listPtr->doubleClick;
+          runDoubleClick = lastClickedList == item && lastClickedButton == key &&
+                           lastClickedRow == item->cursorPos &&
+                           DC->realTime < lastListBoxClickTime && listPtr->doubleClick;
+          lastClickedList = runDoubleClick ? NULL : item;
+          lastClickedRow = item->cursorPos;
+          lastClickedButton = key;
           lastListBoxClickTime = DC->realTime + DOUBLE_CLICK_DELAY;
 
           // Made a selection, so close combobox
@@ -2978,57 +3050,43 @@ qboolean Item_ListBox_HandleKey( itemDef_t *item, int key, qboolean down, qboole
         break;
 
       case K_ENTER:
-        // Invoke the doubleClick handler when enter is pressed
-        if( listPtr->doubleClick )
-          Item_RunScript( item, listPtr->doubleClick );
-
+      case K_KP_ENTER:
+        if( !listPtr->doubleClick || item->cursorPos < 0 || item->cursorPos >= count )
+          return qfalse;
+        Item_RunScript( item, listPtr->doubleClick );
         break;
 
+      case K_UPARROW:
+      case K_KP_UPARROW:
+      case K_DOWNARROW:
+      case K_KP_DOWNARROW:
       case K_PGUP:
       case K_KP_PGUP:
-        if( !listPtr->notselectable )
-        {
-          listPtr->cursorPos -= viewmax;
-
-          if( listPtr->cursorPos < 0 )
-            listPtr->cursorPos = 0;
-
-          if( listPtr->cursorPos < listPtr->startPos )
-            Item_ListBox_SetStartPos( item, listPtr->cursorPos );
-
-          if( listPtr->cursorPos >= listPtr->startPos + viewmax )
-            Item_ListBox_SetStartPos( item, listPtr->cursorPos - viewmax + 1 );
-
-          item->cursorPos = listPtr->cursorPos;
-          DC->feederSelection( item->feederID, item->cursorPos );
-        }
-        else
-          Item_ListBox_SetStartPos( item, listPtr->startPos - viewmax );
-
-        break;
-
       case K_PGDN:
       case K_KP_PGDN:
-        if( !listPtr->notselectable )
+      {
+        int step = 1;
+        if( count <= 0 )
+          return qfalse;
+        if( key == K_PGUP || key == K_KP_PGUP || key == K_PGDN || key == K_KP_PGDN )
+          step = viewmax;
+        if( key == K_UPARROW || key == K_KP_UPARROW || key == K_PGUP || key == K_KP_PGUP )
+          step = -step;
+
+        if( listPtr->notselectable )
+          Item_ListBox_SetStartPos( item, listPtr->startPos + step );
+        else
         {
-          listPtr->cursorPos += viewmax;
-
-          if( listPtr->cursorPos < listPtr->startPos )
-            Item_ListBox_SetStartPos( item, listPtr->cursorPos );
-
-          if( listPtr->cursorPos >= count )
-            listPtr->cursorPos = count - 1;
-
-          if( listPtr->cursorPos >= listPtr->startPos + viewmax )
-            Item_ListBox_SetStartPos( item, listPtr->cursorPos - viewmax + 1 );
-
-          item->cursorPos = listPtr->cursorPos;
+          // The mouse hover row can be -1. Navigate from the selection.
+          item->cursorPos = MAX( 0, MIN( item->cursorPos + step, count - 1 ) );
+          if( item->cursorPos < listPtr->startPos )
+            Item_ListBox_SetStartPos( item, item->cursorPos );
+          else if( item->cursorPos >= listPtr->startPos + viewmax )
+            Item_ListBox_SetStartPos( item, item->cursorPos - viewmax + 1 );
           DC->feederSelection( item->feederID, item->cursorPos );
         }
-        else
-          Item_ListBox_SetStartPos( item, listPtr->startPos + viewmax );
-
         break;
+      }
 
       default:
         // Not handled
@@ -3051,22 +3109,22 @@ qboolean Item_ComboBox_HandleKey( itemDef_t *item, int key, qboolean down, qbool
     result = Item_ListBox_HandleKey( item, key, down, force );
     Item_ComboBox_MaybeUnCastFromListBox( item, cast );
 
-    if( !result )
+    if( !result || key == K_ENTER || key == K_KP_ENTER )
       g_comboBoxItem = NULL;
+    if( key == K_ESCAPE )
+      return qtrue;
 
     return result;
   }
   else
   {
-    if( force || ( Rect_ContainsPoint( &item->window.rect, DC->cursorx, DC->cursory ) &&
-        item->window.flags & WINDOW_HASFOCUS ) )
+    if( ( item->window.flags & WINDOW_HASFOCUS ) &&
+        ( key == K_ENTER || key == K_KP_ENTER ||
+          ( ( key == K_MOUSE1 || key == K_MOUSE2 ) &&
+            ( force || Rect_ContainsPoint( &item->window.rect, DC->cursorx, DC->cursory ) ) ) ) )
     {
-      if( key == K_MOUSE1 || key == K_MOUSE2 )
-      {
-        g_comboBoxItem = item;
-
-        return qtrue;
-      }
+      g_comboBoxItem = item;
+      return qtrue;
     }
   }
 
@@ -3460,11 +3518,9 @@ static void _Scroll_ListBox_AutoFunc( scrollInfo_t *si )
 {
   if( DC->realTime > si->nextScrollTime )
   {
-    // need to scroll which is done by simulating a click to the item
-    // this is done a bit sideways as the autoscroll "knows" that the item is a listbox
-    // so it calls it directly
-    Item_ListBox_HandleKey( si->item, si->scrollKey, qtrue, qfalse );
-
+    // Auto-repeat only the original scroll direction, never a row click.
+    Item_ListBox_SetStartPos( si->item, si->item->typeData.list->startPos +
+                              ( si->scrollDir ? -1 : 1 ) );
     si->nextScrollTime = DC->realTime + si->adjustValue;
   }
 
@@ -3509,24 +3565,6 @@ static void _Scroll_ListBox_ThumbFunc( scrollInfo_t *si )
     Item_ListBox_SetStartPos( si->item, pos );
     si->yStart = DC->cursory;
   }
-
-  if( DC->realTime > si->nextScrollTime )
-  {
-    // need to scroll which is done by simulating a click to the item
-    // this is done a bit sideways as the autoscroll "knows" that the item is a listbox
-    // so it calls it directly
-    Item_ListBox_HandleKey( si->item, si->scrollKey, qtrue, qfalse );
-
-    si->nextScrollTime = DC->realTime + si->adjustValue;
-  }
-
-  if( DC->realTime > si->nextAdjustTime )
-  {
-    si->nextAdjustTime = DC->realTime + SCROLL_TIME_ADJUST;
-
-    if( si->adjustValue > SCROLL_TIME_FLOOR )
-      si->adjustValue -= SCROLL_TIME_ADJUSTOFFSET;
-  }
 }
 
 static void Scroll_ListBox_ThumbFunc( void *p )
@@ -3562,7 +3600,7 @@ static void Scroll_Slider_ThumbFunc( void *p )
   DC->setCVar( si->item->cvar, va( "%f", value ) );
 }
 
-void Item_StartCapture( itemDef_t *item, int key )
+void Item_StartCapture( itemDef_t *item )
 {
   int flags;
 
@@ -3585,7 +3623,6 @@ void Item_StartCapture( itemDef_t *item, int key )
         scrollInfo.nextScrollTime = DC->realTime + SCROLL_TIME_START;
         scrollInfo.nextAdjustTime = DC->realTime + SCROLL_TIME_ADJUST;
         scrollInfo.adjustValue = SCROLL_TIME_START;
-        scrollInfo.scrollKey = key;
         scrollInfo.scrollDir = ( flags & WINDOW_LB_UPARROW ) ? qtrue : qfalse;
         scrollInfo.item = item;
         UI_InstallCaptureFunc( Scroll_ListBox_AutoFunc, &scrollInfo, 0 );
@@ -3593,7 +3630,6 @@ void Item_StartCapture( itemDef_t *item, int key )
       }
       else if( flags & WINDOW_LB_THUMB )
       {
-        scrollInfo.scrollKey = key;
         scrollInfo.item = item;
         scrollInfo.xStart = DC->cursorx;
         scrollInfo.yStart = DC->cursory;
@@ -3610,7 +3646,6 @@ void Item_StartCapture( itemDef_t *item, int key )
 
       if( flags & WINDOW_LB_THUMB )
       {
-        scrollInfo.scrollKey = key;
         scrollInfo.item = item;
         scrollInfo.xStart = DC->cursorx;
         scrollInfo.yStart = DC->cursory;
@@ -3676,7 +3711,7 @@ qboolean Item_HandleKey( itemDef_t *item, int key, qboolean down )
   else
   {
     if( down && ( key == K_MOUSE1 || key == K_MOUSE2 || key == K_MOUSE3 ) )
-      Item_StartCapture( item, key );
+      Item_StartCapture( item );
   }
 
   if( !down )
@@ -3732,73 +3767,37 @@ void Item_Action( itemDef_t *item )
     Item_RunScript( item, item->action );
 }
 
+static itemDef_t *Menu_MoveCursor( menuDef_t *menu, int direction )
+{
+  int i, cursor = menu->cursorItem;
+  if( cursor < 0 || cursor >= menu->itemCount )
+    cursor = direction > 0 ? -1 : 0;
+
+  // Visit every candidate at most once, even in a menu with no active items.
+  for( i = 0; i < menu->itemCount; i++ )
+  {
+    itemDef_t *item;
+    cursor = ( cursor + direction + menu->itemCount ) % menu->itemCount;
+    item = menu->items[ cursor ];
+    if( item->type == ITEM_TYPE_TEXT && !item->action )
+      continue;
+    if( Item_SetFocus( item, DC->cursorx, DC->cursory ) )
+    {
+      Menu_HandleMouseMove( menu, item->window.rect.x + 1, item->window.rect.y + 1 );
+      return item;
+    }
+  }
+  return NULL;
+}
+
 itemDef_t *Menu_SetPrevCursorItem( menuDef_t *menu )
 {
-  qboolean wrapped = qfalse;
-  int oldCursor = menu->cursorItem;
-
-  if( menu->cursorItem < 0 )
-  {
-    menu->cursorItem = menu->itemCount - 1;
-    wrapped = qtrue;
-  }
-
-  while( menu->cursorItem > -1 )
-  {
-    menu->cursorItem--;
-
-    if( menu->cursorItem < 0 && !wrapped )
-    {
-      wrapped = qtrue;
-      menu->cursorItem = menu->itemCount - 1;
-    }
-
-    if( Item_SetFocus( menu->items[menu->cursorItem], DC->cursorx, DC->cursory ) )
-    {
-      Menu_HandleMouseMove( menu, menu->items[menu->cursorItem]->window.rect.x + 1,
-                            menu->items[menu->cursorItem]->window.rect.y + 1 );
-      return menu->items[menu->cursorItem];
-    }
-  }
-
-  menu->cursorItem = oldCursor;
-  return NULL;
-
+  return Menu_MoveCursor( menu, -1 );
 }
 
 itemDef_t *Menu_SetNextCursorItem( menuDef_t *menu )
 {
-  qboolean wrapped = qfalse;
-  int oldCursor = menu->cursorItem;
-
-
-  if( menu->cursorItem == -1 )
-  {
-    menu->cursorItem = 0;
-    wrapped = qtrue;
-  }
-
-  while( menu->cursorItem < menu->itemCount )
-  {
-    menu->cursorItem++;
-
-    if( menu->cursorItem >= menu->itemCount && !wrapped )
-    {
-      wrapped = qtrue;
-      menu->cursorItem = 0;
-    }
-
-    if( Item_SetFocus( menu->items[menu->cursorItem], DC->cursorx, DC->cursory ) )
-    {
-      Menu_HandleMouseMove( menu, menu->items[menu->cursorItem]->window.rect.x + 1,
-                            menu->items[menu->cursorItem]->window.rect.y + 1 );
-      return menu->items[menu->cursorItem];
-    }
-
-  }
-
-  menu->cursorItem = oldCursor;
-  return NULL;
+  return Menu_MoveCursor( menu, 1 );
 }
 
 static void Window_CloseCinematic( windowDef_t *window )
@@ -3848,6 +3847,7 @@ void Menus_Activate( menuDef_t *menu )
   // If being opened for the first time
   if( !onTopOfMenuStack )
   {
+    lastClickedList = NULL;
     if( menu->onOpen )
     {
       itemDef_t item;
@@ -4073,6 +4073,12 @@ void Menu_HandleKey( menuDef_t *menu, int key, qboolean down )
   }
   else
     item = g_comboBoxItem;
+
+  // A tab or cvar may have hidden the previously focused list.
+  if( item && ( !( item->window.flags & WINDOW_VISIBLE ) ||
+      ( ( item->cvarFlags & ( CVAR_ENABLE | CVAR_DISABLE ) ) && !Item_EnableShowViaCvar( item, CVAR_ENABLE ) ) ||
+      ( ( item->cvarFlags & ( CVAR_SHOW | CVAR_HIDE ) ) && !Item_EnableShowViaCvar( item, CVAR_SHOW ) ) ) )
+    item = NULL;
 
   if( item != NULL )
   {
@@ -5674,6 +5680,8 @@ void Item_ListBox_Update( itemDef_t *item )
 
   if( listPtr->lastFeederCount != feederCount )
   {
+    if( lastClickedList == item )
+      lastClickedList = NULL;
     if( listPtr->resetonfeederchange )
     {
       item->cursorPos = DC->feederInitialise( item->feederID );
@@ -5685,9 +5693,14 @@ void Item_ListBox_Update( itemDef_t *item )
       // Make sure endPos is up-to-date
       Item_ListBox_SetStartPos( item, listPtr->startPos );
 
-      // If the selection is off the end now, select the last element
-      if( item->cursorPos >= feederCount )
-        item->cursorPos = feederCount - 1;
+      // Keep the action and highlighted row in sync as players join or leave.
+      if( !feederCount )
+        item->cursorPos = -1;
+      else if( item->cursorPos < 0 || item->cursorPos >= feederCount )
+      {
+        item->cursorPos = item->cursorPos < 0 ? 0 : feederCount - 1;
+        DC->feederSelection( item->feederID, item->cursorPos );
+      }
     }
   }
 
@@ -7729,6 +7742,12 @@ qboolean MenuParse_ownerdraw( itemDef_t *item, int handle )
 
 
 // decoration
+static qboolean MenuParse_compact( itemDef_t *item, int handle )
+{
+  ( (menuDef_t *)item )->compact = qtrue;
+  return qtrue;
+}
+
 qboolean MenuParse_popup( itemDef_t *item, int handle )
 {
   menuDef_t *menu = ( menuDef_t* )item;
@@ -7838,6 +7857,7 @@ keywordHash_t menuParseKeywords[] = {
   {"soundLoop", MenuParse_soundLoop},
   {"itemDef", MenuParse_itemDef},
   {"cinematic", MenuParse_cinematic},
+  {"compact", MenuParse_compact},
   {"popup", MenuParse_popup},
   {"fadeClamp", MenuParse_fadeClamp},
   {"fadeCycle", MenuParse_fadeCycle},

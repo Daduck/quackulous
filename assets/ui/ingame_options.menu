@@ -1,24 +1,24 @@
 #include "ui/menudef.h"
+#include "ui/ingame_style.h"
 
 {
-  \\ INGAME OPTIONS BOX \\
 
-#define W             320
-#define H             290
-#define X             10
-#define Y             60
-#define BORDER        10
+#define W             440
+#define H             368
+#define X             12
+#define Y             56
+#define BORDER        12
 
 #define TOPBUTT_W     ((W-(2*BORDER))/4)
 #define TOPBUTT_H     30
 
 #define CONTENT_X     BORDER
-#define CONTENT_Y     ((1.5*BORDER)+TOPBUTT_H)
+#define CONTENT_Y     ((2*BORDER)+TOPBUTT_H)
 #define CONTENT_W     (W-(2*BORDER))
 #define CONTENT_OFF   (0-(CONTENT_W/2))
 
-#define SIDEBUTT_W    65
-#define SIDEBUTT_H    25
+#define SIDEBUTT_W    94
+#define SIDEBUTT_H    28
 #define SCONTENT_X    (SIDEBUTT_W+BORDER)
 #define SCONTENT_Y    CONTENT_Y
 #define SCONTENT_W    (W-(SIDEBUTT_W+(2*BORDER)))
@@ -26,7 +26,8 @@
 
 #define RESCOMBO_OFF  8
 
-#define ELEM_H        16
+#define ELEM_H        20
+#define GL2_ELEM_H    15
 
   menuDef
   {
@@ -35,17 +36,15 @@
     fullscreen MENU_FALSE
     outOfBoundsClick      // this closes the window if it gets a click out of the rectangle
     rect X Y W H
-    focusColor 1 .75 0 1
+    focusColor UI_CYAN
     aspectBias ALIGN_LEFT
     onopen
     {
       hide optionsGrp;
       show player;
 
-      setitemcolor playerBtn    forecolor 0.2 0.2 0.2 1.0;
-      setitemcolor hudBtn       forecolor 1.0 1.0 1.0 1.0;
-      setitemcolor controlsBtn  forecolor 1.0 1.0 1.0 1.0;
-      setitemcolor systemBtn    forecolor 1.0 1.0 1.0 1.0
+      setitemcolor menuGrp backcolor UI_SURFACE;
+      setitemcolor playerBtn backcolor UI_CHOSEN
     }
 
     itemDef
@@ -53,28 +52,29 @@
       name window
       rect 0 0 W H
       style WINDOW_STYLE_FILLED
-      backcolor 0 0 0 1
+      backcolor UI_PANEL
       visible MENU_TRUE
       decoration
 
       border WINDOW_BORDER_FULL
       borderSize 1.0
-      borderColor 0.5 0.5 0.5 1
+      bordercolor UI_LINE
     }
 
     //Section menus
     itemDef
     {
       name PlayerBtn
-      text "Player"
+      text "PLAYER"
       group menuGrp
-      style WINDOW_STYLE_EMPTY
-      rect (W-((4*TOPBUTT_W)+BORDER)) BORDER TOPBUTT_W TOPBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect (W-((4*TOPBUTT_W)+BORDER)) BORDER (TOPBUTT_W-2) TOPBUTT_H
       type ITEM_TYPE_BUTTON
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .35
-      forecolor 1 1 1 1
+      textscale .34
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -82,10 +82,8 @@
         hide optionsGrp;
         show player;
 
-        setitemcolor playerBtn    forecolor 0.2 0.2 0.2 1.0;
-        setitemcolor hudBtn       forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor controlsBtn  forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor systemBtn    forecolor 1.0 1.0 1.0 1.0
+        setitemcolor menuGrp backcolor UI_SURFACE;
+        setitemcolor playerBtn backcolor UI_CHOSEN
       }
     }
     itemDef
@@ -93,13 +91,14 @@
       name hudBtn
       text "HUD"
       group menuGrp
-      style WINDOW_STYLE_EMPTY
-      rect (W-((3*TOPBUTT_W)+BORDER)) BORDER TOPBUTT_W TOPBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect (W-((3*TOPBUTT_W)+BORDER)) BORDER (TOPBUTT_W-2) TOPBUTT_H
       type ITEM_TYPE_BUTTON
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .35
-      forecolor 1 1 1 1
+      textscale .34
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -107,25 +106,24 @@
         hide optionsGrp;
         show hud;
 
-        setitemcolor playerBtn    forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor hudBtn       forecolor 0.2 0.2 0.2 1.0;
-        setitemcolor controlsBtn  forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor systemBtn    forecolor 1.0 1.0 1.0 1.0
+        setitemcolor menuGrp backcolor UI_SURFACE;
+        setitemcolor hudBtn backcolor UI_CHOSEN
       }
     }
 
     itemDef
     {
       name controlsBtn
-      text "Controls"
+      text "CONTROLS"
       group menuGrp
-      style WINDOW_STYLE_EMPTY
-      rect (W-((2*TOPBUTT_W)+BORDER)) BORDER TOPBUTT_W TOPBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect (W-((2*TOPBUTT_W)+BORDER)) BORDER (TOPBUTT_W-2) TOPBUTT_H
       type ITEM_TYPE_BUTTON
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .35
-      forecolor 1 1 1 1
+      textscale .34
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -134,25 +132,24 @@
         show controls;
         show look;
 
-        setitemcolor playerBtn    forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor hudBtn       forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor controlsBtn  forecolor 0.2 0.2 0.2 1.0;
-        setitemcolor systemBtn    forecolor 1.0 1.0 1.0 1.0
+        setitemcolor menuGrp backcolor UI_SURFACE;
+        setitemcolor controlsBtn backcolor UI_CHOSEN
       }
     }
 
     itemDef
     {
       name systemBtn
-      text "System"
+      text "SYSTEM"
       group menuGrp
-      style WINDOW_STYLE_EMPTY
-      rect (W-((1*TOPBUTT_W)+BORDER)) BORDER TOPBUTT_W TOPBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect (W-((1*TOPBUTT_W)+BORDER)) BORDER (TOPBUTT_W-2) TOPBUTT_H
       type ITEM_TYPE_BUTTON
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .35
-      forecolor 1 1 1 1
+      textscale .34
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -161,10 +158,8 @@
         show system;
         show ghardware;
 
-        setitemcolor playerBtn    forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor hudBtn       forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor controlsBtn  forecolor 1.0 1.0 1.0 1.0;
-        setitemcolor systemBtn    forecolor 0.2 0.2 0.2 1.0
+        setitemcolor menuGrp backcolor UI_SURFACE;
+        setitemcolor systemBtn backcolor UI_CHOSEN
       }
     }
 
@@ -174,17 +169,36 @@
     {
       name player
       group optionsGrp
+      type ITEM_TYPE_TEXT
+      text "PROFILE & CHAT"
+      rect CONTENT_X 54 CONTENT_W 22
+      textalign ALIGN_LEFT
+      textalignx 6
+      textvalign VALIGN_CENTER
+      textscale .27
+      forecolor UI_MUTE
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name player
+      group optionsGrp
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      onFocus { setcolor backcolor UI_ACTION }
+      leaveFocus { setcolor backcolor UI_PREVIEW }
       type ITEM_TYPE_EDITFIELD
-      style WINDOW_STYLE_EMPTY
       text "Name:"
       cvar "name"
       maxchars 40
-      rect CONTENT_X (CONTENT_Y+(0*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X 80 CONTENT_W 32
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .32
+      forecolor UI_LIGHT
       visible MENU_FALSE
     }
 
@@ -192,15 +206,19 @@
     {
       name player
       group optionsGrp
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      onFocus { setcolor backcolor UI_ACTION }
+      leaveFocus { setcolor backcolor UI_PREVIEW }
       type ITEM_TYPE_YESNO
-      text "Taunts Sounds Off:"
+      text "Mute Taunts:"
       cvar "cg_noTaunt"
-      rect CONTENT_X (CONTENT_Y+(1*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X 114 CONTENT_W 32
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .32
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -212,15 +230,19 @@
     {
       name player
       group optionsGrp
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      onFocus { setcolor backcolor UI_ACTION }
+      leaveFocus { setcolor backcolor UI_PREVIEW }
       type ITEM_TYPE_YESNO
-      text "Team Chats Only:"
+      text "Team Chat Only:"
       cvar "cg_teamChatsOnly"
-      rect CONTENT_X (CONTENT_Y+(2*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X 148 CONTENT_W 32
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .32
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -232,15 +254,35 @@
     {
       name player
       group optionsGrp
+      type ITEM_TYPE_TEXT
+      text "GAMEPLAY"
+      rect CONTENT_X 188 CONTENT_W 22
+      textalign ALIGN_LEFT
+      textalignx 6
+      textvalign VALIGN_CENTER
+      textscale .27
+      forecolor UI_MUTE
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name player
+      group optionsGrp
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      onFocus { setcolor backcolor UI_ACTION }
+      leaveFocus { setcolor backcolor UI_PREVIEW }
       type ITEM_TYPE_YESNO
       text "Sticky Spectate:"
       cvar "cg_stickySpec"
-      rect CONTENT_X (CONTENT_Y+(3*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X 214 CONTENT_W 32
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .32
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -252,15 +294,19 @@
     {
       name player
       group optionsGrp
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      onFocus { setcolor backcolor UI_ACTION }
+      leaveFocus { setcolor backcolor UI_PREVIEW }
       type ITEM_TYPE_YESNO
       text "Tutorial Mode:"
       cvar "cg_tutorial"
-      rect CONTENT_X (CONTENT_Y+(4*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X 248 CONTENT_W 32
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .32
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -272,16 +318,20 @@
     {
       name player
       group optionsGrp
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      onFocus { setcolor backcolor UI_ACTION }
+      leaveFocus { setcolor backcolor UI_PREVIEW }
       type ITEM_TYPE_MULTI
-      text "Disable Warning Dialogs:"
+      text "Hide Warning Dialogs:"
       cvar "cg_disableWarningDialogs"
       cvarFloatList { "No" 0 "Print to Console" 1 "Yes" 2 }
-      rect CONTENT_X (CONTENT_Y+(5*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X 282 CONTENT_W 32
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .32
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -293,15 +343,19 @@
     {
       name player
       group optionsGrp
+      style WINDOW_STYLE_FILLED
+      backcolor UI_PREVIEW
+      onFocus { setcolor backcolor UI_ACTION }
+      leaveFocus { setcolor backcolor UI_PREVIEW }
       type ITEM_TYPE_YESNO
       text "Static Death Cam:"
       cvar "cg_staticDeathCam"
-      rect CONTENT_X (CONTENT_Y+(6*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X 316 CONTENT_W 32
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .32
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -323,8 +377,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -344,8 +398,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -365,8 +419,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -385,8 +439,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -405,8 +459,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -426,8 +480,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -447,8 +501,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -467,8 +521,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -488,8 +542,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -508,8 +562,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -528,8 +582,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -548,8 +602,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -568,8 +622,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav" }
     }
@@ -585,8 +639,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav" }
     }
@@ -602,8 +656,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav" }
     }
@@ -616,13 +670,15 @@
       name controls
       text "Look"
       group optionsGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+(0*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(0*SIDEBUTT_H)) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -640,14 +696,14 @@
       name look
       group optionsGrp
       type ITEM_TYPE_BIND
-      text "Lookup:"
+      text "Look Up:"
       cvar "+lookup"
       rect SCONTENT_X (SCONTENT_Y+(0*ELEM_H)) SCONTENT_W ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -666,8 +722,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -686,8 +742,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -700,14 +756,14 @@
       name look
       group optionsGrp
       type ITEM_TYPE_BIND
-      text "Centerview:"
+      text "Center View:"
       cvar "centerview"
       rect SCONTENT_X (SCONTENT_Y+(3*ELEM_H)) SCONTENT_W ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -726,8 +782,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -746,8 +802,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
     }
 
@@ -762,8 +818,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -783,8 +839,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -803,8 +859,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -819,13 +875,15 @@
       name controls
       text "Move"
       group optionsGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+(1*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(1*SIDEBUTT_H)) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -847,8 +905,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -861,14 +919,14 @@
       name move
       group optionsGrp
       type ITEM_TYPE_YESNO
-      text "Wallwalk Control Toggles:"
+      text "Toggle Wallwalk:"
       cvar "cg_wwToggle"
       rect SCONTENT_X (SCONTENT_Y+(1*ELEM_H)) SCONTENT_W ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -888,8 +946,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -908,8 +966,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -928,8 +986,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -948,8 +1006,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -968,8 +1026,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -988,8 +1046,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1008,8 +1066,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1028,8 +1086,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1048,8 +1106,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1068,8 +1126,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1088,8 +1146,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1108,8 +1166,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1128,8 +1186,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1146,13 +1204,15 @@
       name controls
       text "Upgrades"
       group optionsGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+(2*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(2*SIDEBUTT_H)) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1174,8 +1234,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1194,8 +1254,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1214,8 +1274,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1234,8 +1294,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1254,8 +1314,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1274,8 +1334,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1294,8 +1354,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1314,8 +1374,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1330,13 +1390,15 @@
       name controls
       text "Misc"
       group optionsGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+(3*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(3*SIDEBUTT_H)) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1358,8 +1420,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1378,8 +1440,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1398,8 +1460,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1418,8 +1480,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1438,8 +1500,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1458,8 +1520,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1478,8 +1540,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1498,8 +1560,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1518,8 +1580,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1538,8 +1600,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1558,8 +1620,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1578,8 +1640,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1598,8 +1660,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1614,13 +1676,15 @@
       name system
       text "GFX Hardware"
       group optionsGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+(0*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(0*SIDEBUTT_H)) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1645,8 +1709,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1666,8 +1730,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1685,8 +1749,8 @@
       rect SCONTENT_X (SCONTENT_Y+(2*ELEM_H)) (SCONTENT_W/2) ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_TRUE
     }
 
@@ -1700,14 +1764,14 @@
       elementwidth ((SCONTENT_W/2)-(2*BORDER))
       elementheight ELEM_H
       dropitems 5
-      textscale .25
+      textscale .30
       elementtype LISTBOX_TEXT
       feeder FEEDER_RESOLUTIONS
       border WINDOW_BORDER_FULL
-      borderColor 0.5 0.5 0.5 1
-      forecolor 1 1 1 1
-      backcolor 0 0 0 1
-      outlinecolor 0.1 0.1 0.1 0.5
+      bordercolor UI_LINE
+      forecolor UI_LIGHT
+      backcolor UI_PANEL
+      outlinecolor UI_ROW
       visible MENU_TRUE
       doubleclick
       {
@@ -1727,8 +1791,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1749,8 +1813,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1771,8 +1835,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1793,8 +1857,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1816,8 +1880,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1838,8 +1902,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1859,8 +1923,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1880,8 +1944,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1901,8 +1965,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1917,12 +1981,13 @@
       group optionsGrp
       type ITEM_TYPE_BUTTON
       text "APPLY"
-      textscale .25
-      style WINDOW_STYLE_EMPTY
+      textscale .30
+      style WINDOW_STYLE_FILLED
       rect SCONTENT_X (SCONTENT_Y+(13*ELEM_H)) SCONTENT_W ELEM_H
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
+      backcolor UI_ACTION
       visible MENU_FALSE
       action
       {
@@ -1938,13 +2003,15 @@
       name system
       text "GFX Software"
       group optionsGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+(1*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(1*SIDEBUTT_H)) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -1966,8 +2033,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
     }
 
@@ -1982,8 +2049,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
     }
 
@@ -1998,8 +2065,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -2018,8 +2085,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -2038,8 +2105,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -2058,8 +2125,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -2078,8 +2145,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -2098,8 +2165,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -2118,8 +2185,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -2139,8 +2206,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -2160,8 +2227,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_TRUE
       action
       {
@@ -2176,13 +2243,15 @@
       name system
       text "OpenGL Info"
       group optionsGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+(2*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(2*SIDEBUTT_H)) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -2199,12 +2268,12 @@
       group optionsGrp
       rect SCONTENT_X SCONTENT_Y SCONTENT_W (H-(SCONTENT_Y+BORDER))
       ownerdraw UI_GLINFO
-      textscale .25
+      textscale .30
       textalign ALIGN_LEFT
       textvalign VALIGN_TOP
       textalignx 4
       textaligny 4
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
     }
@@ -2216,13 +2285,15 @@
       name system
       text "Net & Sound"
       group optionsGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+(3*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(3*SIDEBUTT_H)) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -2243,8 +2314,8 @@
       rect SCONTENT_X (SCONTENT_Y+(0*ELEM_H)) SCONTENT_W ELEM_H
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
       action
@@ -2264,8 +2335,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
     }
 
@@ -2280,8 +2351,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
     }
 
@@ -2296,8 +2367,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -2317,8 +2388,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -2337,8 +2408,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -2356,8 +2427,8 @@
       rect SCONTENT_X (SCONTENT_Y+(7*ELEM_H)) SCONTENT_W ELEM_H
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       decoration
       action
@@ -2378,8 +2449,8 @@
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .30
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -2393,12 +2464,13 @@
       group optionsGrp
       type ITEM_TYPE_BUTTON
       text "APPLY"
-      textscale .25
-      style WINDOW_STYLE_EMPTY
+      textscale .30
+      style WINDOW_STYLE_FILLED
       rect SCONTENT_X (SCONTENT_Y+(10*ELEM_H)) SCONTENT_W ELEM_H
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
+      backcolor UI_ACTION
       visible MENU_FALSE
       action
       {
@@ -2414,13 +2486,15 @@
       name system
       text "GL2 Graphics"
       group optionsGrp
-      style WINDOW_STYLE_EMPTY
-      rect 0 ((2*BORDER)+TOPBUTT_H+(4*SIDEBUTT_H)) SIDEBUTT_W SIDEBUTT_H
+      style WINDOW_STYLE_FILLED
+      backcolor UI_SURFACE
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(4*SIDEBUTT_H)) (SIDEBUTT_W-6) (SIDEBUTT_H-2)
       type ITEM_TYPE_BUTTON
-      textalign ALIGN_RIGHT
+      textalign ALIGN_LEFT
+      textalignx 8
       textvalign VALIGN_CENTER
-      textscale .25
-      forecolor 1 1 1 1
+      textscale .28
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action
       {
@@ -2439,12 +2513,12 @@
       text "Renderer:"
       cvar "cl_renderer"
       cvarStrList { "OpenGL 2", "opengl2", "OpenGL 1", "opengl1" }
-      rect SCONTENT_X (SCONTENT_Y+(0*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(0*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2457,12 +2531,12 @@
       text "MSAA:"
       cvar "r_ext_framebuffer_multisample"
       cvarFloatList { "Off" 0 "2x" 2 "4x" 4 }
-      rect SCONTENT_X (SCONTENT_Y+(1*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(1*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2475,12 +2549,12 @@
       text "Anisotropy:"
       cvar "r_ext_max_anisotropy"
       cvarFloatList { "Off" 1 "4x" 4 "8x" 8 "16x" 16 }
-      rect SCONTENT_X (SCONTENT_Y+(2*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(2*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2492,12 +2566,12 @@
       type ITEM_TYPE_YESNO
       text "HDR Rendering:"
       cvar "r_hdr"
-      rect SCONTENT_X (SCONTENT_Y+(3*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(3*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2509,12 +2583,12 @@
       type ITEM_TYPE_YESNO
       text "Filmic Tone Map:"
       cvar "r_toneMap"
-      rect SCONTENT_X (SCONTENT_Y+(4*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(4*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2526,12 +2600,12 @@
       type ITEM_TYPE_YESNO
       text "HDR Bloom:"
       cvar "r_bloom"
-      rect SCONTENT_X (SCONTENT_Y+(5*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(5*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2543,12 +2617,12 @@
       type ITEM_TYPE_YESNO
       text "Ambient Occlusion:"
       cvar "r_ssao"
-      rect SCONTENT_X (SCONTENT_Y+(6*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(6*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2560,12 +2634,12 @@
       type ITEM_TYPE_YESNO
       text "Sun Shadows:"
       cvar "r_sunShadows"
-      rect SCONTENT_X (SCONTENT_Y+(7*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(7*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2578,12 +2652,12 @@
       text "Shadow Map Size:"
       cvar "r_shadowMapSize"
       cvarFloatList { "1024" 1024 "2048" 2048 "4096" 4096 }
-      rect SCONTENT_X (SCONTENT_Y+(8*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(8*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2595,12 +2669,12 @@
       type ITEM_TYPE_YESNO
       text "Sun Rays:"
       cvar "r_drawSunRays"
-      rect SCONTENT_X (SCONTENT_Y+(9*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(9*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2612,12 +2686,12 @@
       type ITEM_TYPE_YESNO
       text "Atmospheric Fog:"
       cvar "r_atmoFog"
-      rect SCONTENT_X (SCONTENT_Y+(10*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(10*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2629,12 +2703,12 @@
       type ITEM_TYPE_YESNO
       text "Normal Mapping:"
       cvar "r_normalMapping"
-      rect SCONTENT_X (SCONTENT_Y+(11*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(11*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2646,12 +2720,12 @@
       type ITEM_TYPE_YESNO
       text "Specular Mapping:"
       cvar "r_specularMapping"
-      rect SCONTENT_X (SCONTENT_Y+(12*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(12*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2663,12 +2737,12 @@
       type ITEM_TYPE_YESNO
       text "PBR Materials:"
       cvar "r_pbr"
-      rect SCONTENT_X (SCONTENT_Y+(13*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(13*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2680,12 +2754,12 @@
       type ITEM_TYPE_YESNO
       text "Parallax Mapping:"
       cvar "r_parallaxMapping"
-      rect SCONTENT_X (SCONTENT_Y+(14*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(14*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2697,12 +2771,12 @@
       type ITEM_TYPE_YESNO
       text "Cube Mapping (IBL):"
       cvar "r_cubeMapping"
-      rect SCONTENT_X (SCONTENT_Y+(15*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(15*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2714,12 +2788,12 @@
       type ITEM_TYPE_YESNO
       text "Soft Particles:"
       cvar "r_softParticles"
-      rect SCONTENT_X (SCONTENT_Y+(16*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(16*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2731,12 +2805,12 @@
       type ITEM_TYPE_YESNO
       text "Borderless Window:"
       cvar "r_noborder"
-      rect SCONTENT_X (SCONTENT_Y+(17*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(17*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav"; uiScript glCustom }
     }
@@ -2749,12 +2823,12 @@
       text "FOV Basis:"
       cvar "cg_fovBasis"
       cvarFloatList { "Hor+ (4:3)" 0 "Vertical" 1 "Legacy" 2 }
-      rect SCONTENT_X (SCONTENT_Y+(18*11)) SCONTENT_W 11
+      rect SCONTENT_X (SCONTENT_Y+(18*GL2_ELEM_H)) SCONTENT_W GL2_ELEM_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx SCONTENT_OFF
-      textscale .20
-      forecolor 1 1 1 1
+      textscale .26
+      forecolor UI_LIGHT
       visible MENU_FALSE
       action { play "sound/misc/menu1.wav" }
     }
@@ -2765,18 +2839,119 @@
       group optionsGrp
       type ITEM_TYPE_BUTTON
       text "APPLY"
-      textscale .25
-      style WINDOW_STYLE_EMPTY
-      rect SCONTENT_X (SCONTENT_Y+(19*11)+4) SCONTENT_W ELEM_H
+      textscale .30
+      style WINDOW_STYLE_FILLED
+      rect SCONTENT_X (SCONTENT_Y+(19*GL2_ELEM_H)+4) SCONTENT_W ELEM_H
       textalign ALIGN_CENTER
       textvalign VALIGN_CENTER
-      forecolor 1 1 1 1
+      forecolor UI_LIGHT
+      backcolor UI_ACTION
       visible MENU_FALSE
       action
       {
         play "sound/misc/menu1.wav";
         exec "vid_restart"
       }
+    }
+
+    // Each marker follows its page through the existing show/hide groups.
+    itemDef
+    {
+      name look
+      group optionsGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(0*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name move
+      group optionsGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(1*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name upgrades
+      group optionsGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(2*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name misc
+      group optionsGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(3*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name ghardware
+      group optionsGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(0*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name gsoftware
+      group optionsGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(1*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name glinfo
+      group optionsGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(2*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name netsound
+      group optionsGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(3*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
+    }
+
+    itemDef
+    {
+      name gl2gfx
+      group optionsGrp
+      rect BORDER ((2*BORDER)+TOPBUTT_H+(4*SIDEBUTT_H)) 2 (SIDEBUTT_H-2)
+      style WINDOW_STYLE_FILLED
+      backcolor UI_CYAN
+      visible MENU_FALSE
+      decoration
     }
   }
 }

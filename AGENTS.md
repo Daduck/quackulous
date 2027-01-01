@@ -107,10 +107,10 @@ src/
 
 ---
 
-## Known runtime issues (as of 2026-03-17)
+## Runtime module selection (2027-01-01)
 
-- **QVM vs native DLL loading:** `FS_FindVM` in `src/qcommon/files.c` used to return the QVM from `vms-1.1.0.pk3` before checking the native DLL in `base/` because pk3 search entries are ordered before raw directories. A two-pass DLL-first fix was applied. If game modules still load as QVM (log shows `Loading vm file vm/...qvm`), the fix needs revisiting.
-- **x64 JIT QVM crash:** When the QVM from `vms-1.1.0.pk3` is run through the x64 JIT (`vm_x86.c` / `vm_x86_64.asm`), it crashes at UI init with `Q_strncpyz: destsize < 1`. Root cause not yet confirmed — likely argument sign-extension in `DoSyscall` idx64 path. Track in LEARNINGS.md. The fix is to ensure native DLLs load instead of QVMs (see above).
+- Native CMake builds prefer the staged UI and server DLLs on a fresh profile. Explicit VM settings still apply. The Match tab's Play & host action uses native modules and disables pure mode for local hosting. A pure connection still requires QVMs.
+- The Win64 JIT syscall wrapper reserves the four required home slots. Previously a compiled store could use a corrupted VM data pointer. The original 1.1 UI QVM still fails during pure startup. The client now unloads the partially initialized VM and returns to the native menu. See LEARNINGS.md and BACKLOG.md for the remaining compatibility issue.
 
 ---
 

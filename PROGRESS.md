@@ -16,7 +16,10 @@
 
 ## Current phase
 
-- Graphics phases M-P2 and M-P3 and bot phase 4 are in progress. P0 and P1 are the renderer baseline.
+- Local hosting (`done` for native Release): Play > Create server > Match > Play & host entered A.T.C.S. and quit cleanly in isolated 3840 x 2160 windows with GL1 and GL2. The smoke invokes the shipped menu action on open. Inspected fresh-profile browser and match screenshots at 3840 x 2160 and Advanced at 3440 x 1440. Release headless CTest passed 3/3.
+- Pure hosting (`blocked` by stock bytecode): the original UI QVM still fails initialization. The debugger confirmed the client returns to native menus after this error. Compatible packaged modules remain in BACKLOG.md.
+
+- Graphics phases M-P2 and M-P3 and bot phases 4 and 5 are in progress. P0 and P1 are the renderer baseline.
 - Overall status: `in_progress`
 - Milestone (M): GL2 renderer enabled and stable; game runs at native resolution on modern GPUs
 - Milestone (D): `done` — all vendored C libraries and shadowed `src/SDL2/` + `src/AL/` headers removed; all C dependencies pinned in `vcpkg.json` (`0cd8f102740ded67d1f23db399054666f3b95c90`); Debug & Release clean (0 warnings) with 12/12 Debug smoke (incl. OpenAL), `dedicated_version` (1/1), and Release runtime checks (3/3) passing
@@ -72,6 +75,14 @@
 | P3.1 | Large IQM meshes and attachment tags | `in_progress` | GL1 and GL2 remap large meshes at registration. CPU animation and interpolated `tag_back` pass the generated grid test. Legacy models retain a head-tag fallback. |
 | P3.3 | Map lighting and refraction | `in_progress` | GL2 accepts optional directional PNGs and HDR DDS probes. Fixture data exercises the loaders. Production relighting and distortion are open. |
 
+### 2027-01-01 follow-up after `54b90cf3`
+
+- **P2.2** GL1 and GL2 support flame flipbooks. The CMake stage can pack 23 stock frames into one 1024×512 sheet. All 23 cells matched the original pixels. The GL2 lighting test checks that playback advances and still exercises lit particles and ribbons.
+- **P2.3** Twelve in-game menus share colors and layout rules. The Esc menu has a Teams action. Item details follow the active Armoury list. Empty or stale selections cannot issue buy, sell, spawn or build commands. A local match on Tremor switched from humans to spectator to aliens. Console purchase and sale of Light Armour changed credits from 2,000 to 1,930 and back. Keyboard and click handling received a separate local check.
+- **P3.1** GL1 and GL2 use local translation, quaternion rotation and scale for animated IQM meshes. The rotating grid failed at both sample points before the fix. Both renderers now place the child at (4.23, 2.46, 8) and (5.46, 0.27, 10). A separate CPU check covered skinned vertex heights, opposite quaternion signs, static poses and inverse binds with nonuniform scale.
+- **AI phases 4 and 5** The dedicated test sends opposite orders to both teams and checks the cooldown. The local Tremor test fires on the friendly Reactor, checks the switch from attack to defense, waits for a kit repair to full health and observes automatic attack resume. A separate devmap run destroyed the Reactor at 0:03 and recorded Engineer placing its replacement at 0:10. A four-bot Release server on Tremor logged order expiry, regrouping and the next attack for both teams.
+- **Verification** The first full Debug suite passed 18/18 before final list navigation and scrolling adjustments. Both final configurations built with no compiler warnings and passed the six version, layout and dedicated bot tests each. Three synthetic atlas tests passed. Standalone MSVC checks covered keyboard selection, scroll and double-click handling, empty lists and IQM transforms. Full interactive reruns after the last UI edits are pending available graphics capacity.
+
 ### 2027-01-01 follow-up after `897856e4`
 
 - **P2.2** Native cgame collects up to 32 lights per scene for `realLight`. Mass Driver uses a bright core and a lit halo with shared edges. Rendering uses the existing quad API. Light sampling uses distance attenuation without shadow tests.
@@ -112,10 +123,10 @@ Local CTest passed 16/16 in Debug and Release. After tightening bot name validat
 
 1. **[Phase M-P3] Skeletal Models, Forward+ Lighting & Map Relighting**
 - [ ] `P2` Check combat, feedback toggles and team changes in a match. Finish the materials, effects and menu work tracked in BACKLOG.md.
-- [ ] `P3.1` Add GL2 GPU skinning and animation blending and replace placeholder hands with rigged production assets.
+- [ ] `P3.1` Add GL2 GPU skinning, clip transitions and tighter blended bounds. Replace placeholder hands with rigged production assets.
 - [ ] `P3.2` Clustered/Tiled Forward+ dynamic lighting (`MAX_DLIGHTS > 32`) with shadow-capable point lights
 - [ ] `P3.3` Produce map-specific direction maps and filtered HDR probes, verify their appearance and add screen-space distortion.
 2. **[AI Bots / Future Tracks]**
-- [ ] Verify builder repairs and core recovery under attack, then develop team strategy and coordination.
+- [ ] Verify Overmind replacement, defense without a core and coordinated attacks across disconnected waypoint graphs.
 - [ ] Incremental Rust `nav-core` extraction from `src/game/g_nav.c` (once Rust toolchain is installed)
 

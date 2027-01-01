@@ -273,7 +273,12 @@ static void RB_SurfaceSprite( void ) {
 
 	VectorScale4(ent->e.shaderRGBA, 1.0f / 255.0f, colors);
 
-	RB_AddQuadStamp( ent->e.origin, left, up, colors );
+	if ( ent->e.renderfx & RF_SPRITE_ATLAS ) {
+		RB_AddQuadStampExt( ent->e.origin, left, up, colors,
+			ent->e.axis[0][0], ent->e.axis[0][1], ent->e.axis[1][0], ent->e.axis[1][1] );
+	} else {
+		RB_AddQuadStamp( ent->e.origin, left, up, colors );
+	}
 }
 
 

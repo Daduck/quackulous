@@ -3,6 +3,7 @@ param(
   [string]$RuntimeRoot,
   [string]$Map = "tremor",
   [switch]$Builders,
+  [switch]$Strategy,
   [int]$TimeoutSeconds = 45,
   [int]$ShutdownTimeoutSeconds = 15
 )
@@ -14,7 +15,7 @@ $runtimeRootPath = (Resolve-Path -LiteralPath $RuntimeRoot).Path
 $launchWorkingDirectory = (Resolve-Path -LiteralPath (Join-Path $runtimeRootPath "..\\..")).Path
 $serverExe = Join-Path $runtimeRootPath "tremded.x86_64.exe"
 $mapPk3 = Join-Path $runtimeRootPath "base\map-$Map-1.1.0.pk3"
-$scenario = if ($Builders) { "bot-builders" } else { "bot-progression" }
+$scenario = if ($Strategy) { "bot-strategy" } elseif ($Builders) { "bot-builders" } else { "bot-progression" }
 $homeRoot = Join-Path $runtimeRootPath "testhome\$scenario"
 $homeBase = Join-Path $homeRoot "base"
 $logPath = Join-Path $homeBase "qconsole.log"
@@ -49,7 +50,21 @@ $serverArgs = @(
   "+set", "net_enabled", "1"
 )
 
-if ($Builders) {
+if ($Strategy) {
+  $serverArgs += @(
+    "+set", "net_port", "27964",
+    "+set", "g_bot_count", "2",
+    "+set", "g_bot_team", "0",
+    "+set", "g_debugBots", "1",
+    "+map", $Map,
+    "+say_team", "humans", "bots", "defend",
+    "+say_team", "humans", "bots", "attack",
+    "+say_team", "aliens", "bots", "attack"
+  )
+  $teamPatterns = @("BotOrder: team=humans order=defend", "BotOrder: team=aliens order=attack")
+  $alien = "BotStrategy: team=aliens mode=attack reason=order"
+  $human = "BotStrategy: team=humans mode=defend reason=order"
+} elseif ($Builders) {
   $serverArgs += @(
     "+set", "net_port", "27963",
     "+set", "g_bot_count", "0",
@@ -166,6 +181,11 @@ $forbiddenPatterns = @(
   "Sys_Error:",
   "recursive error after:"
 )
+
+if ($Strategy) {
+  # The second order for humans is inside their cooldown. Aliens stay independent.
+  $forbiddenPatterns += "BotOrder: team=humans order=attack"
+}
 
 foreach ($pattern in $forbiddenPatterns) {
   if ($logText -match $pattern) {

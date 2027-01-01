@@ -105,24 +105,87 @@ void Bot_Remove( int clientNum ) {
   trap_DropClient( clientNum, "bot removed" );
 }
 
+static const char *const botModes[] = { "auto", "attack", "defend", "rally" };
+
+// Both player and dedicated team chat use the same exact phrases. One
+// cooldown for the whole team prevents competing orders on successive ticks.
+void Bot_TeamOrder( team_t team, const char *message ) {
+  botTeamPlan_t *plan;
+  botTeamMode_t order;
+
+  if ( ( team != TEAM_ALIENS && team != TEAM_HUMANS ) || level.intermissiontime ||
+       level.intermissionQueued || level.pausedTime || level.surrenderTeam == team )
+    return;
+
+  if ( !Q_stricmp( message, "bots defend" ) )
+    order = BOT_TEAM_DEFEND;
+  else if ( !Q_stricmp( message, "bots attack" ) )
+    order = BOT_TEAM_ATTACK;
+  else if ( !Q_stricmp( message, "bots auto" ) )
+    order = BOT_TEAM_AUTO;
+  else
+    return;
+
+  plan = &level.botPlans[team];
+  if ( level.time < plan->nextOrderTime ||
+       ( plan->order == order && level.time < plan->orderExpires ) )
+    return;
+
+  plan->order = order;
+  plan->orderExpires = order == BOT_TEAM_AUTO ? 0 : level.time + 30000;
+  plan->nextOrderTime = level.time + 3000;
+  G_TeamCommand( team, va( "print \"Combat bots: %s%s\n\"", botModes[order],
+                           order == BOT_TEAM_AUTO ? "" : " for 30 seconds" ) );
+  if ( g_debugBots.integer )
+    G_Printf( "BotOrder: team=%ss order=%s\n", BG_TeamName( team ), botModes[order] );
+}
+
+// Only live combat bots call this. A hit on the core temporarily overrides
+// any assault. All teammates use the same clock to regroup before a push.
+static botTeamMode_t Bot_Strategy( team_t team, const gentity_t *core ) {
+  botTeamPlan_t *plan = &level.botPlans[team];
+  botTeamMode_t mode;
+  qboolean alert = core && core->lastDamageTime > 0 && level.time - core->lastDamageTime < 12000;
+  int allies = team == TEAM_ALIENS ? level.numLiveAlienClients : level.numLiveHumanClients;
+
+  if ( level.time >= plan->orderExpires )
+    plan->order = BOT_TEAM_AUTO;
+
+  if ( alert )
+    mode = BOT_TEAM_DEFEND;
+  else if ( plan->order != BOT_TEAM_AUTO )
+    mode = plan->order;
+  else if ( core && allies > 1 && ( level.time - level.startTime ) % 45000 >= 39000 )
+    mode = BOT_TEAM_RALLY;
+  else
+    mode = BOT_TEAM_ATTACK;
+
+  if ( g_debugBots.integer && ( mode != plan->lastMode || plan->order != plan->lastOrder ||
+                                 alert != plan->lastAlert ) ) {
+    const char *reason = alert ? "core" : plan->order != BOT_TEAM_AUTO ? "order" : "auto";
+    G_Printf( "BotStrategy: team=%ss mode=%s reason=%s\n", BG_TeamName( team ), botModes[mode], reason );
+    plan->lastMode = mode;
+    plan->lastOrder = plan->order;
+    plan->lastAlert = alert;
+  }
+  return mode;
+}
+
 /*
 ==================
 Bot_FindTarget
 ==================
 */
-static gentity_t *Bot_FindTarget( gentity_t *ent, qboolean *hasLineOfSight, float *targetDist ) {
+static gentity_t *Bot_FindTarget( gentity_t *ent, botTeamMode_t strategy, const gentity_t *home,
+                                  float *targetDist, vec3_t aimDir ) {
   gclient_t *client = ent->client;
   int i;
   gentity_t *bestTarget = NULL;
-  float closestDist = 999999.0f;
+  float closestDist = client->pers.teamSelection == TEAM_ALIENS ? 600.0f : 800.0f;
   trace_t tr;
   vec3_t eyePos, targetEye;
 
-  *hasLineOfSight = qfalse;
-  *targetDist = closestDist;
-
-  VectorCopy( ent->r.currentOrigin, eyePos );
-  eyePos[2] += client->ps.viewheight;
+  BG_GetClientViewOrigin( &client->ps, eyePos );
 
   // 1. Check for enemy players
   for ( i = 0; i < level.maxclients; i++ ) {
@@ -135,27 +198,32 @@ static gentity_t *Bot_FindTarget( gentity_t *ent, qboolean *hasLineOfSight, floa
 
     if ( other->client->pers.teamSelection == TEAM_NONE ||
          other->client->pers.teamSelection == client->pers.teamSelection ||
-         other->client->ps.pm_type == PM_DEAD ||
-         other->client->ps.pm_type == PM_SPECTATOR ) {
+         other->client->sess.spectatorState != SPECTATOR_NOT || other->health <= 0 ) {
       continue;
     }
 
     d = Distance( ent->r.currentOrigin, other->r.currentOrigin );
     if ( d < closestDist ) {
-      VectorCopy( other->r.currentOrigin, targetEye );
-      targetEye[2] += other->client->ps.viewheight;
+      // On recall, engage close threats en route without chasing players
+      // away from the core. Never let a hidden player mask a visible one.
+      if ( strategy != BOT_TEAM_ATTACK && d > 220.0f &&
+           ( !home || Distance( home->r.currentOrigin, other->r.currentOrigin ) > 480.0f ) )
+        continue;
+      BG_GetClientViewOrigin( &other->client->ps, targetEye );
 
       trap_Trace( &tr, eyePos, NULL, NULL, targetEye, ent->s.number, MASK_SHOT );
-      *hasLineOfSight = ( tr.fraction >= 1.0f || tr.entityNum == other->s.number );
+      if ( tr.fraction < 1.0f && tr.entityNum != other->s.number )
+        continue;
 
       closestDist = d;
       bestTarget = other;
       *targetDist = d;
+      VectorSubtract( targetEye, eyePos, aimDir );
     }
   }
 
   // 2. If no enemy player found, search for enemy base/combat structures
-  if ( !bestTarget ) {
+  if ( !bestTarget && strategy == BOT_TEAM_ATTACK ) {
     for ( i = MAX_CLIENTS; i < level.num_entities; i++ ) {
       gentity_t *other = &g_entities[i];
       float d;
@@ -185,15 +253,17 @@ static gentity_t *Bot_FindTarget( gentity_t *ent, qboolean *hasLineOfSight, floa
       if ( isTargetBuildable ) {
         d = Distance( ent->r.currentOrigin, other->r.currentOrigin );
         if ( d < closestDist ) {
-          VectorCopy( other->r.currentOrigin, targetEye );
-          targetEye[2] += 16.0f;
+          VectorAdd( other->r.absmin, other->r.absmax, targetEye );
+          VectorScale( targetEye, 0.5f, targetEye );
 
           trap_Trace( &tr, eyePos, NULL, NULL, targetEye, ent->s.number, MASK_SHOT );
-          *hasLineOfSight = ( tr.fraction >= 1.0f || tr.entityNum == other->s.number );
+          if ( tr.fraction < 1.0f && tr.entityNum != other->s.number )
+            continue;
 
           closestDist = d;
           bestTarget = other;
           *targetDist = d;
+          VectorSubtract( targetEye, eyePos, aimDir );
         }
       }
     }
@@ -676,6 +746,34 @@ static void Bot_BuilderThink( gentity_t *ent, usercmd_t *cmd ) {
   Bot_SetCmdAngles( cmd, client, angles );
 }
 
+// Auto-generated waypoint graphs can have disconnected base areas. In a
+// gap, steer towards the shared goal with a short, collision-tested detour.
+static qboolean Bot_SteerAroundObstacle( gentity_t *ent, const vec3_t goal, vec3_t target ) {
+  static const float offsets[] = { 0, 45, -45, 90, -90 };
+  vec3_t dir, angles, mins;
+  float yaw;
+  int i;
+
+  VectorSubtract( goal, ent->client->ps.origin, dir );
+  dir[2] = 0;
+  if ( VectorLengthSquared( dir ) < 64.0f * 64.0f )
+    return qfalse;
+  yaw = vectoyaw( dir );
+  VectorCopy( ent->r.mins, mins );
+  mins[2] += 18.0f; // Ignore ledges within the step height in bg_local.h.
+  for ( i = 0; i < (int)ARRAY_LEN( offsets ); i++ ) {
+    trace_t tr;
+    float turn = ent->s.number & 1 ? offsets[i] : -offsets[i];
+    VectorSet( angles, 0, yaw + turn, 0 );
+    AngleVectors( angles, dir, NULL, NULL );
+    VectorMA( ent->client->ps.origin, 64.0f, dir, target );
+    trap_Trace( &tr, ent->client->ps.origin, mins, ent->r.maxs, target, ent->s.number, MASK_PLAYERSOLID );
+    if ( tr.fraction >= 1.0f && !tr.startsolid && !tr.allsolid )
+      return qtrue;
+  }
+  return qfalse;
+}
+
 /*
 ==================
 Bot_Think
@@ -685,10 +783,11 @@ void Bot_Think( gentity_t *ent ) {
   usercmd_t cmd;
   gclient_t *client;
   gentity_t *target = NULL;
-  qboolean hasLOS = qfalse;
+  gentity_t *home;
+  botTeamMode_t strategy;
   float targetDist = 999999.0f;
   team_t team;
-  vec3_t moveTarget;
+  vec3_t moveTarget, aimDir;
   qboolean hasMoveTarget = qfalse;
   int clientNum;
 
@@ -773,32 +872,38 @@ void Bot_Think( gentity_t *ent ) {
     return;
   }
 
-  // Find combat/objective target
-  target = Bot_FindTarget( ent, &hasLOS, &targetDist );
+  home = team == TEAM_ALIENS ? G_Overmind() : G_Reactor();
+  strategy = Bot_Strategy( team, home );
+  if ( !home && strategy != BOT_TEAM_ATTACK ) {
+    // Defend the nearest usable spawn while the core is being rebuilt.
+    // Without one, the team still falls back to its own base waypoints.
+    vec3_t origin, angles;
+    home = G_SelectTremulousSpawnPoint( team, client->ps.origin, origin, angles );
+  }
+  target = Bot_FindTarget( ent, strategy, home, &targetDist, aimDir );
 
   // Determine state (scale flee threshold so 25 HP Dretches do not flee at full health)
   if ( client->ps.stats[ STAT_MAX_HEALTH ] > 30 &&
        client->ps.stats[ STAT_HEALTH ] * 4 <= client->ps.stats[ STAT_MAX_HEALTH ] ) {
     client->botState = BOT_STATE_FLEEING;
-  } else if ( target && hasLOS && targetDist < ( team == TEAM_ALIENS ? 250.0f : 800.0f ) ) {
+  } else if ( target && team == TEAM_ALIENS && targetDist > 250.0f ) {
+    client->botState = BOT_STATE_PURSUING;
+  } else if ( target ) {
     client->botState = BOT_STATE_ATTACKING;
-  } else if ( team == TEAM_HUMANS && Bot_NeedsHumanShop( ent ) ) {
+  } else if ( team == TEAM_HUMANS && strategy == BOT_TEAM_ATTACK &&
+              level.botPlans[team].order == BOT_TEAM_AUTO && Bot_NeedsHumanShop( ent ) ) {
     if ( G_BuildableRange( client->ps.origin, 100, BA_H_ARMOURY ) ) {
       Bot_TryHumanShopping( ent );
-      client->botState = target ? BOT_STATE_PURSUING : BOT_STATE_ROAMING;
+      client->botState = BOT_STATE_ROAMING;
     } else {
       client->botState = BOT_STATE_SHOPPING;
     }
-  } else if ( target ) {
-    client->botState = BOT_STATE_PURSUING;
   } else {
     client->botState = BOT_STATE_ROAMING;
   }
 
   // Alien class evolution when not actively fighting or fleeing
-  if ( team == TEAM_ALIENS &&
-       client->botState != BOT_STATE_ATTACKING &&
-       client->botState != BOT_STATE_FLEEING ) {
+  if ( team == TEAM_ALIENS && strategy == BOT_TEAM_ATTACK && client->botState == BOT_STATE_ROAMING ) {
     if ( Bot_TryAlienProgression( ent ) ) {
       return;
     }
@@ -806,17 +911,11 @@ void Bot_Think( gentity_t *ent ) {
 
   // Combat Execution (Attacking state)
   if ( client->botState == BOT_STATE_ATTACKING && target ) {
-    vec3_t dir, angles, targetPos;
+    vec3_t angles;
     class_t currentClass = client->pers.classSelection;
 
-    VectorCopy( target->r.currentOrigin, targetPos );
-    if ( target->client ) {
-      targetPos[2] += target->client->ps.viewheight * 0.5f;
-    } else if ( target->s.eType == ET_BUILDABLE ) {
-      targetPos[2] += 16.0f;
-    }
-    VectorSubtract( targetPos, ent->r.currentOrigin, dir );
-    vectoangles( dir, angles );
+    // Use the same eye-to-target ray that passed the visibility trace.
+    vectoangles( aimDir, angles );
 
     Bot_SetCmdAngles( &cmd, client, angles );
 
@@ -851,9 +950,16 @@ void Bot_Think( gentity_t *ent ) {
       cmd.rightmove = ( ( ( level.time / 500 ) + ent->s.number ) % 2 ) ? 127 : -127;
     }
   } else {
-    // Navigation via A* Waypoints (plus direct final approach to Armoury when shopping)
+    // Close on a visible target or navigate to the team's shared objective.
     int goalNode = -1;
     gentity_t *armoury = NULL;
+    qboolean returnHome = strategy != BOT_TEAM_ATTACK || client->botState == BOT_STATE_FLEEING;
+    qboolean hold = qfalse;
+
+    if ( client->botState == BOT_STATE_PURSUING && target ) {
+      VectorCopy( target->r.currentOrigin, moveTarget );
+      hasMoveTarget = qtrue;
+    }
 
     if ( client->botState == BOT_STATE_SHOPPING ) {
       armoury = Bot_FindFriendlyArmoury( ent );
@@ -879,43 +985,52 @@ void Bot_Think( gentity_t *ent ) {
       }
     }
 
+    if ( returnHome && home && !armoury && !hasMoveTarget ) {
+      float distance = Distance( client->ps.origin, home->r.currentOrigin );
+      if ( distance < 600.0f ) {
+        trace_t tr;
+        vec3_t eye, center;
+        BG_GetClientViewOrigin( &client->ps, eye );
+        VectorAdd( home->r.absmin, home->r.absmax, center );
+        VectorScale( center, 0.5f, center );
+        trap_Trace( &tr, eye, NULL, NULL, center, ent->s.number, MASK_SOLID );
+        if ( tr.fraction >= 1.0f || tr.entityNum == home->s.number ) {
+          // Leave the spawn before holding position and scanning for threats.
+          hold = distance < 220.0f && level.time - client->respawnTime >= 800 &&
+                 client->ps.groundEntityNum == ENTITYNUM_WORLD;
+          VectorCopy( home->r.currentOrigin, moveTarget );
+          hasMoveTarget = qtrue;
+        }
+      }
+      if ( !hasMoveTarget )
+        goalNode = NAV_FindNearestWaypoint( home->r.currentOrigin, 400.0f, 0, 0 );
+    }
+
     if ( !hasMoveTarget ) {
-      // 1. Choose goal node
-      if ( goalNode < 0 ) {
-        if ( client->botState == BOT_STATE_FLEEING ) {
-          int baseFlag = ( team == TEAM_ALIENS ) ? WPF_ALIEN_BASE : WPF_HUMAN_BASE;
-          goalNode = NAV_FindNearestWaypoint( ent->r.currentOrigin, 0.0f, baseFlag, 0 );
-        } else if ( client->botState == BOT_STATE_PURSUING && target ) {
-          goalNode = NAV_FindNearestWaypoint( target->r.currentOrigin, 400.0f, 0, 0 );
-        }
+      if ( goalNode < 0 && g_navGraph.numWaypoints > 0 ) {
+        team_t destination = returnHome ? team : ( team == TEAM_HUMANS ? TEAM_ALIENS : TEAM_HUMANS );
+        int baseFlag = destination == TEAM_HUMANS ? WPF_HUMAN_BASE : WPF_ALIEN_BASE;
+        goalNode = NAV_FindNearestWaypoint( home ? home->r.currentOrigin : vec3_origin, 0.0f, baseFlag, 0 );
+        if ( goalNode < 0 && !returnHome )
+          goalNode = ( level.time / 10000 ) % g_navGraph.numWaypoints;
       }
 
-      // Default roaming goal
-      if ( goalNode < 0 ) {
-        if ( g_navGraph.numWaypoints > 0 ) {
-          int enemyBaseFlag = ( team == TEAM_ALIENS ) ? WPF_HUMAN_BASE : WPF_ALIEN_BASE;
-          goalNode = NAV_FindNearestWaypoint( ent->r.currentOrigin, 0.0f, enemyBaseFlag, 0 );
-          if ( goalNode < 0 ) {
-            goalNode = ( ent->s.number * 7 + ( level.time / 10000 ) ) % g_navGraph.numWaypoints;
-          }
-        }
+      // Discard the previous order's path even if the new goal is unreachable.
+      if ( client->currentGoalNode != goalNode ) {
+        client->currentGoalNode = goalNode;
+        client->pathLength = 0;
+        client->lastPathRecalcTime = level.time - 2000;
       }
-
-      // 2. Recalculate A* path if goal changed or interval expired
-      if ( goalNode >= 0 && ( client->currentGoalNode != goalNode ||
-                              client->pathLength == 0 ||
-                              client->pathIndex >= client->pathLength ||
-                              level.time > client->lastPathRecalcTime + 2000 ) ) {
+      if ( goalNode >= 0 && level.time >= client->lastPathRecalcTime + 2000 ) {
         int startNode = NAV_FindNearestWaypoint( ent->r.currentOrigin, 400.0f, 0, 0 );
+        client->lastPathRecalcTime = level.time;
         if ( startNode >= 0 ) {
           client->pathLength = NAV_FindPath( startNode, goalNode, team, client->currentPath, NAV_PATH_MAX_NODES );
           client->pathIndex = 0;
-          client->currentGoalNode = goalNode;
-          client->lastPathRecalcTime = level.time;
         }
       }
 
-      // 3. Follow path waypoints
+      // Follow path waypoints.
       if ( client->pathLength > 0 && client->pathIndex < client->pathLength ) {
         int currentWpIndex = client->currentPath[client->pathIndex];
         bot_waypoint_t *wp = &g_navGraph.waypoints[currentWpIndex];
@@ -953,6 +1068,8 @@ void Bot_Think( gentity_t *ent ) {
         if ( wp->flags & WPF_JUMP ) {
           cmd.upmove = 127;
         }
+      } else if ( goalNode >= 0 && !armoury ) {
+        hasMoveTarget = Bot_SteerAroundObstacle( ent, g_navGraph.waypoints[goalNode].origin, moveTarget );
       }
     }
 
@@ -962,8 +1079,12 @@ void Bot_Think( gentity_t *ent ) {
       hasMoveTarget = qtrue;
     }
 
-    // 4. Steer towards moveTarget
-    if ( hasMoveTarget ) {
+    // Steer towards moveTarget
+    if ( hold ) {
+      vec3_t angles;
+      VectorSet( angles, 0.0f, client->ps.viewangles[YAW] + 2.0f, 0.0f );
+      Bot_SetCmdAngles( &cmd, client, angles );
+    } else if ( hasMoveTarget ) {
       vec3_t dir, angles;
       VectorSubtract( moveTarget, ent->r.currentOrigin, dir );
       vectoangles( dir, angles );
@@ -980,8 +1101,8 @@ void Bot_Think( gentity_t *ent ) {
       cmd.forwardmove = 127;
     }
 
-    // 5. Anti-stuck detection
-    if ( Distance( ent->r.currentOrigin, client->lastOrigin ) < 5.0f ) {
+    // A defender scanning its post is intentionally stationary.
+    if ( !hold && Distance( ent->r.currentOrigin, client->lastOrigin ) < 5.0f ) {
       client->stuckCount++;
       if ( client->stuckCount > 10 ) { // ~1 second stuck
         cmd.upmove = 127; // Jump

@@ -38,6 +38,13 @@ static particle_t           particles[ MAX_PARTICLES ];
 static particle_t           *sortedParticles[ MAX_PARTICLES ];
 static particle_t           *radixBuffer[ MAX_PARTICLES ];
 
+typedef struct particleFlipbook_s
+{
+  char      image[ MAX_QPATH ];
+  int       columns, rows, cellSize;
+  qhandle_t shader;
+} particleFlipbook_t;
+
 // LightForPoint only samples the BSP grid. Mirror this scene's cgame light
 // submissions for realLight sprites and ribbons without changing the VM API.
 typedef struct
@@ -585,8 +592,11 @@ qhandle_t CG_RegisterParticleSystem( char *name )
         {
           bp = bpe->particles[ l ];
 
-          for( k = 0; k < bp->numFrames; k++ )
-            bp->shaders[ k ] = trap_R_RegisterShader( bp->shaderNames[ k ] );
+          if( !bp->flipbook )
+          {
+            for( k = 0; k < bp->numFrames; k++ )
+              bp->shaders[ k ] = trap_R_RegisterShader( bp->shaderNames[ k ] );
+          }
 
           for( k = 0; k < bp->numModels; k++ )
             bp->models[ k ] = trap_R_RegisterModel( bp->modelNames[ k ] );
@@ -1624,6 +1634,138 @@ static qboolean CG_ParseParticleFile( const char *fileName )
 }
 
 
+// Each optional flipbook replaces an exact sequence of shader names. This
+// also works for particle definitions supplied by the original data pak.
+static int CG_FlipbookDimension( char **line )
+{
+  const char *token = COM_Parse( line );
+  int value = 0;
+
+  while( *token )
+  {
+    if( *token < '0' || *token > '9' )
+      return 0;
+    value = value * 10 + ( *token++ - '0' );
+    if( value > 8192 )
+      return 0;
+  }
+  return value;
+}
+
+static qhandle_t CG_RegisterFlipbook( const particleFlipbook_t *book )
+{
+  int width = book->columns * book->cellSize;
+  int height = book->rows * book->cellSize;
+  byte header[ 18 ];
+  fileHandle_t file;
+  int len;
+
+  // Avoid rescaling the sheet. Half-texel insets assume its native size.
+  if( width > cgs.glconfig.maxTextureSize || height > cgs.glconfig.maxTextureSize ||
+      width > 8192 || height > 8192 || ( width & (width - 1) ) || ( height & (height - 1) ) )
+    return 0;
+
+  len = trap_FS_FOpenFile( va( "%s.tga", book->image ), &file, FS_READ );
+  if( len < 0 )
+    return 0;
+
+  // Validate the generated uncompressed BGR24 sheet before the renderer
+  // attempts to load it. A partial or stale sheet uses the old shaders.
+  if( len == 18 + width * height * 3 )
+    trap_FS_Read( header, 18, file );
+  trap_FS_FCloseFile( file );
+  if( len != 18 + width * height * 3 || header[ 0 ] || header[ 1 ] || header[ 2 ] != 2 ||
+      header[ 16 ] != 24 || header[ 17 ] ||
+      header[ 12 ] + 256 * header[ 13 ] != width || header[ 14 ] + 256 * header[ 15 ] != height )
+    return 0;
+
+  // A separate shader name prevents an implicit opaque image shader when
+  // the blend / nomipmaps definition is missing.
+  return trap_R_RegisterShader( va( "%s_sprite", book->image ) );
+}
+
+static qboolean CG_ParseFlipbook( char *line, particleFlipbook_t *book )
+{
+  char names[ MAX_PS_SHADER_FRAMES ][ MAX_QPATH ];
+  char *token;
+  int numFrames = 0, i, j;
+
+  if( Q_stricmp( COM_Parse( &line ), "flipbook" ) )
+    return qfalse;
+  book->columns = CG_FlipbookDimension( &line );
+  book->rows = CG_FlipbookDimension( &line );
+  book->cellSize = CG_FlipbookDimension( &line );
+  token = COM_Parse( &line );
+  if( !book->columns || !book->rows || book->cellSize < 2 ||
+      !*token || strlen( token ) + sizeof( "_sprite" ) > MAX_QPATH )
+    return qfalse;
+  Q_strncpyz( book->image, token, MAX_QPATH );
+
+  while( *( token = COM_Parse( &line ) ) )
+  {
+    if( numFrames == MAX_PS_SHADER_FRAMES || strlen( token ) >= MAX_QPATH )
+      return qfalse;
+    Q_strncpyz( names[ numFrames++ ], token, MAX_QPATH );
+  }
+  if( numFrames < 2 || numFrames > book->columns * book->rows )
+    return qfalse;
+
+  book->shader = 0;
+  for( i = 0; i < numBaseParticles; i++ )
+  {
+    baseParticle_t *bp = &baseParticles[ i ];
+    if( bp->flipbook || bp->numFrames != numFrames )
+      continue;
+    for( j = 0; j < numFrames; j++ )
+      if( Q_stricmp( names[ j ], bp->shaderNames[ j ] ) )
+        break;
+    if( j != numFrames )
+      continue;
+
+    if( !book->shader )
+    {
+      book->shader = CG_RegisterFlipbook( book );
+      if( !book->shader )
+      {
+        if( cg_debugParticles.integer >= 1 )
+          CG_Printf( "Flipbook %s: fallback to %d shaders\n", book->image, numFrames );
+        return qfalse;
+      }
+      if( cg_debugParticles.integer >= 1 )
+        CG_Printf( "Flipbook %s: %d frames (%dx%d)\n", book->image, numFrames,
+          book->columns, book->rows );
+    }
+    bp->flipbook = book;
+  }
+  return book->shader != 0;
+}
+
+static void CG_LoadFlipbooks( void )
+{
+  static particleFlipbook_t books[ MAX_PARTICLE_FILES ];
+  char text[ 8192 ], *line, *next;
+  fileHandle_t file;
+  int count = 0;
+  int len = trap_FS_FOpenFile( "scripts/flipbooks.cfg", &file, FS_READ );
+
+  if( len < 0 )
+    return;
+  if( len > 0 && len < (int)sizeof( text ) - 1 )
+  {
+    trap_FS_Read( text, len, file );
+    text[ len ] = text[ len + 1 ] = '\0';
+    for( line = text; line && count < MAX_PARTICLE_FILES; line = next )
+    {
+      next = strchr( line, '\n' );
+      if( next )
+        *next++ = '\0';
+      if( CG_ParseFlipbook( line, &books[ count ] ) )
+        count++;
+    }
+  }
+  trap_FS_FCloseFile( file );
+}
+
 /*
 ===============
 CG_LoadParticleSystems
@@ -1675,6 +1817,9 @@ void CG_LoadParticleSystems( void )
     CG_Printf( "...loading '%s'\n", fileName );
     CG_ParseParticleFile( fileName );
   }
+
+  if( cg_particleFlipbooks.integer )
+    CG_LoadFlipbooks( );
 
   //connect any child systems to their psHandle
   for( i = 0; i < numBaseParticles; i++ )
@@ -2268,15 +2413,32 @@ static void CG_RenderParticle( particle_t *p )
       if( index >= bp->numFrames )
         index = bp->numFrames - 1;
 
-      re.customShader = bp->shaders[ index ];
     }
     else
     {
       //looping animation
       index = (int)( bp->framerate * timeFrac * p->lifeTime * 0.001 ) % bp->numFrames;
-      re.customShader = bp->shaders[ index ];
     }
 
+    if( bp->flipbook )
+    {
+      const particleFlipbook_t *book = bp->flipbook;
+      float inset = 0.5f / book->cellSize;
+      int col = index % book->columns;
+      int row = index / book->columns;
+
+      re.customShader = book->shader;
+      re.renderfx |= RF_SPRITE_ATLAS;
+      // Keep bilinear samples within the frame, including at the edges.
+      re.axis[ 0 ][ 0 ] = ( col + inset ) / book->columns;
+      re.axis[ 0 ][ 1 ] = ( row + inset ) / book->rows;
+      re.axis[ 1 ][ 0 ] = ( col + 1 - inset ) / book->columns;
+      re.axis[ 1 ][ 1 ] = ( row + 1 - inset ) / book->rows;
+      if( cg_debugParticles.integer >= 3 )
+        CG_Printf( "Flipbook %s: frame %d/%d\n", book->image, index + 1, bp->numFrames );
+    }
+    else
+      re.customShader = bp->shaders[ index ];
   }
   else if( bp->numModels )  //model based
   {

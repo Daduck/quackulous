@@ -1454,9 +1454,11 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			                          blendBits != 0);
 			if ( softCandidate )
 			{
-				qboolean isAdditive = ((pStage->stateBits & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_ONE);
+				// Screen-blended flames also ignore source alpha. Fade their RGB.
+				qboolean fadeRGB = ((blendBits & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_ONE ||
+				                    blendBits == (GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE_MINUS_SRC_COLOR));
 				float zFar = MAX(backEnd.viewParms.zFar, r_znear->value + 1.0f);
-				VectorSet4(viewInfo, zFar / MAX(r_znear->value, 0.001f), zFar, 1.0f / 20.0f, isAdditive ? 1.0f : 0.0f);
+				VectorSet4(viewInfo, zFar / MAX(r_znear->value, 0.001f), zFar, 1.0f / 20.0f, fadeRGB ? 1.0f : 0.0f);
 				GL_BindToTMU(tr.hdrDepthImage, TB_SSAOMAP);
 			}
 			else

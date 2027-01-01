@@ -71,9 +71,16 @@ VM_Init
 ==============
 */
 void VM_Init( void ) {
-	Cvar_Get( "vm_cgame", "2", CVAR_ARCHIVE );	// !@# SHIP WITH SET TO 2
-	Cvar_Get( "vm_game", "2", CVAR_ARCHIVE );	// !@# SHIP WITH SET TO 2
-	Cvar_Get( "vm_ui", "2", CVAR_ARCHIVE );		// !@# SHIP WITH SET TO 2
+	// A staged native build ships a newer UI and server than the stock
+	// 1.1 QVM pack. Keep explicit profile/command-line choices intact.
+#ifdef QUACK_NATIVE_MODULES
+	const char *localDefault = "0";
+#else
+	const char *localDefault = "2";
+#endif
+	Cvar_Get( "vm_cgame", "2", CVAR_ARCHIVE );
+	Cvar_Get( "vm_game", localDefault, CVAR_ARCHIVE );
+	Cvar_Get( "vm_ui", localDefault, CVAR_ARCHIVE );
 
 	Cmd_AddCommand ("vmprofile", VM_VmProfile_f );
 	Cmd_AddCommand ("vminfo", VM_VmInfo_f );

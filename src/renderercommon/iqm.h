@@ -28,6 +28,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #define	IQM_MAX_JOINTS		128
 
+// One decoded frame of a single joint, in its parent's coordinate system.
+typedef struct {
+    float translate[3], rotate[4], scale[3];
+} iqmTransform_t;
+
 // Renderer batches preserve triangle order. Small meshes reference the source
 // arrays directly. Large meshes use local indices and a source vertex lookup.
 typedef struct iqmBatch_s {

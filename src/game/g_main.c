@@ -110,6 +110,7 @@ vmCvar_t  g_markDeconstruct;
 vmCvar_t  g_bot_count;
 vmCvar_t  g_bot_team;
 vmCvar_t  g_bot_skill;
+vmCvar_t  g_debugBots;
 
 vmCvar_t  g_debugMapRotation;
 vmCvar_t  g_currentMapRotation;
@@ -250,6 +251,7 @@ static cvarTable_t   gameCvarTable[ ] =
   { &g_bot_count, "g_bot_count", "0", CVAR_SERVERINFO, 0, qtrue },
   { &g_bot_team, "g_bot_team", "0", CVAR_SERVERINFO, 0, qtrue },
   { &g_bot_skill, "g_bot_skill", "1", CVAR_SERVERINFO, 0, qtrue },
+  { &g_debugBots, "g_debugBots", "0", 0, 0, qfalse },
 
   { &g_debugMapRotation, "g_debugMapRotation", "0", 0, 0, qfalse  },
   { &g_currentMapRotation, "g_currentMapRotation", "-1", 0, 0, qfalse  }, // -1 = NOT_ROTATING

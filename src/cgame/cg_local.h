@@ -305,6 +305,7 @@ typedef struct baseParticle_s
   qhandle_t       shaders[ MAX_PS_SHADER_FRAMES ];
   int             numFrames;
   float           framerate;
+  struct particleFlipbook_s *flipbook;
 
   char            modelNames[ MAX_PS_MODELS ][ MAX_QPATH ];
   qhandle_t       models[ MAX_PS_MODELS ];
@@ -1520,6 +1521,7 @@ extern  vmCvar_t    cg_bounceParticles;
 extern  vmCvar_t    cg_consoleLatency;
 extern  vmCvar_t    cg_lightFlare;
 extern  vmCvar_t    cg_debugParticles;
+extern  vmCvar_t    cg_particleFlipbooks;
 extern  vmCvar_t    cg_debugTrails;
 extern  vmCvar_t    cg_debugPVS;
 extern  vmCvar_t    cg_disableWarningDialogs;
