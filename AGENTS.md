@@ -158,3 +158,13 @@ Validates that all expected executables, DLLs, and assets are present in the sta
 
 GitHub Actions workflow: `.github/workflows/windows-msvc.yml`
 Triggered on push/PR to main/master. Builds Debug + Release and runs smoke tests via ctest.
+
+## Local-first CI policy
+
+**Local-first CI is a project constraint, not a missing hosted check.**
+
+- Run relevant tests, builds, browser checks and other development validation on approved local compute first. Use the owner's existing trusted local runners for compatible CI jobs; prefer isolated local Linux/Docker where explicitly provisioned. Do not assume Windows and Linux are interchangeable.
+- Respect the owner's machine-wide capacity and household-activity admission rules. A runner that is online but intentionally on standby is not available. Wait for eligible capacity; do not interrupt active jobs, override standby labels, or silently fall back to paid hosted runners.
+- Keep untrusted/fork/bot PRs off household runners; preserve private-repository and trusted owner/trigger checks, least privilege and production credential isolation. Keep approved hosted exceptions for platform-specific requirements, independent backups/health checks and protected release/migration gates until an equally safe alternative is verified. Required check identities and actual coverage must not be weakened.
+- Before adding or expanding hosted jobs, triggers, frequency, matrices, retry loops or duplicate verification, justify the platform/availability need, estimate additional hosted job-minutes (including macOS SKUs), show a cheaper local or scoped alternative, and obtain owner approval. Prefer reusing proven results for the same code/relevant inputs, and avoid restarting expensive checks for metadata-only edits. Never replace a failed/required check with an unearned skipped success.
+- Treat a household-aware wait differently from a broken runner. Report genuine failure or a necessary exception; do not launch duplicate jobs or change runner labels, budget, approvals, or release settings merely to clear queues. Use local checks for documentation-only changes and avoid unnecessary hosted dispatches.
