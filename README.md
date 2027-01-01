@@ -1,5 +1,7 @@
 # Quackulous
 
+Quackulous is a Windows-focused fork of [Tremulous](https://github.com/darklegion/tremulous-legacy), an asymmetric multiplayer first-person shooter where humans fight aliens.
+
 Quackulous is being brought forward from a legacy GNU Make / Visual Studio 2005 workflow to a Windows-first Visual Studio 2022 + MSVC workflow that is easier to automate, debug, and evolve with AI agents.
 
 ## Current supported path
@@ -12,7 +14,7 @@ The supported first-class path is:
 - CMake
 - SDL2 provided by `vcpkg`
 
-The legacy [Makefile](/c:/dev/quackulous/Makefile) and [misc/msvc/tremulous.vcproj](/c:/dev/quackulous/misc/msvc/tremulous.vcproj) remain in the tree for reference, but they are no longer the recommended entrypoint.
+The legacy [Makefile](Makefile) and [misc/msvc/tremulous.vcproj](misc/msvc/tremulous.vcproj) remain in the tree for reference, but they are no longer the recommended entrypoint.
 
 ## Bootstrap
 
@@ -51,7 +53,7 @@ The staged runtime layout is intentionally predictable:
 - `stage/<Config>/base/cgamex86_64.dll`
 - `stage/<Config>/base/gamex86_64.dll`
 - `stage/<Config>/base/uix86_64.dll`
-- `stage/<Config>/base/...` copied from [`assets/`](/c:/dev/quackulous/assets)
+- `stage/<Config>/base/...` copied from [`assets/`](assets)
 
 The build copies loose assets into `base/` so the executable can use its own binary directory as `fs_basepath`.
 
@@ -85,8 +87,8 @@ This phase is intentionally conservative:
 
 ## Project tracking files
 
-- [BACKLOG.md](/c:/dev/quackulous/BACKLOG.md): long-term queue and future work.
-- [PROGRESS.md](/c:/dev/quackulous/PROGRESS.md): current execution state, blockers, and next actions.
-- [LEARNINGS.md](/c:/dev/quackulous/LEARNINGS.md): durable technical findings and decisions.
+- [BACKLOG.md](BACKLOG.md): long-term queue and future work.
+- [PROGRESS.md](PROGRESS.md): current execution state, blockers, and next actions.
+- [LEARNINGS.md](LEARNINGS.md): durable technical findings and decisions.
 
-Deeper migration work, browser research, and Rust/C# exploration are tracked in [BACKLOG.md](/c:/dev/quackulous/BACKLOG.md), while active status and discovered constraints should be captured in the adjacent tracking files.
+Deeper migration work, browser research, and Rust/C# exploration are tracked in [BACKLOG.md](BACKLOG.md), while active status and discovered constraints should be captured in the adjacent tracking files.
