@@ -38,6 +38,79 @@ static particle_t           particles[ MAX_PARTICLES ];
 static particle_t           *sortedParticles[ MAX_PARTICLES ];
 static particle_t           *radixBuffer[ MAX_PARTICLES ];
 
+// LightForPoint only samples the BSP grid. Mirror this scene's cgame light
+// submissions for realLight sprites and ribbons without changing the VM API.
+typedef struct
+{
+  vec3_t origin, color;
+  float radiusSquared;
+} effectLight_t;
+
+static effectLight_t effectLights[ MAX_DLIGHTS ];
+static int numEffectLights;
+static qboolean sampledEffectLights;
+
+void CG_ClearEffectLights( void )
+{
+  numEffectLights = 0;
+  sampledEffectLights = qfalse;
+}
+
+void CG_RecordEffectLight( const vec3_t origin, float radius, float r, float g, float b )
+{
+  effectLight_t *light;
+
+  if( radius <= 0.0f || numEffectLights >= MAX_DLIGHTS )
+    return;
+
+  light = &effectLights[ numEffectLights++ ];
+  VectorCopy( origin, light->origin );
+  VectorSet( light->color, r, g, b );
+  light->radiusSquared = radius * radius;
+}
+
+void CG_ApplyEffectLighting( vec3_t point, byte *rgb )
+{
+  vec3_t light, directed, direction;
+  int    i, contributing = 0;
+
+  if( !sampledEffectLights && numEffectLights )
+  {
+    char dynamic[ 16 ], vertex[ 16 ];
+    trap_Cvar_VariableStringBuffer( "r_dynamiclight", dynamic, (int)sizeof( dynamic ) );
+    trap_Cvar_VariableStringBuffer( "r_vertexLight", vertex, (int)sizeof( vertex ) );
+    if( !atoi( dynamic ) || atoi( vertex ) == 1 )
+      numEffectLights = 0;
+  }
+
+  // The average clamped cosine over a sphere is 1/4. Use this for
+  // unoriented particles so they don't brighten when the camera rotates.
+  if( trap_R_LightForPoint( point, light, directed, direction ) )
+    VectorMA( light, 0.25f, directed, light );
+  else
+    VectorSet( light, 255.0f, 255.0f, 255.0f );
+
+  for( i = 0; i < numEffectLights; i++ )
+  {
+    const effectLight_t *source = &effectLights[ i ];
+    float d2 = DistanceSquared( point, source->origin );
+    float falloff;
+
+    if( d2 >= source->radiusSquared )
+      continue;
+
+    falloff = 1.0f - d2 / source->radiusSquared;
+    VectorMA( light, 255.0f * falloff * falloff, source->color, light );
+    contributing++;
+  }
+
+  if( !sampledEffectLights && cg_debugParticles.integer >= 3 )
+    CG_Printf( "realLight: %d of %d dynamic lights\n", contributing, numEffectLights );
+  sampledEffectLights = qtrue;
+  for( i = 0; i < 3; i++ )
+    rgb[ i ] = (byte)Com_Clamp( 0.0f, 255.0f, rgb[ i ] * light[ i ] / 255.0f );
+}
+
 /*
 ===============
 CG_LerpValues
@@ -1275,6 +1348,12 @@ static qboolean CG_ParseParticleEjector( baseParticleEjector_t *bpe, char **text
 
     if( !Q_stricmp( token, "{" ) )
     {
+      if( numBaseParticles >= MAX_BASEPARTICLES )
+      {
+        CG_Printf( S_COLOR_RED "ERROR: maximum number of particles (%d) reached\n", MAX_BASEPARTICLES );
+        return qfalse;
+      }
+
       CG_InitialiseBaseParticle( &baseParticles[ numBaseParticles ] );
 
       if( !CG_ParseParticle( &baseParticles[ numBaseParticles ], text_p ) )
@@ -1286,12 +1365,6 @@ static qboolean CG_ParseParticleEjector( baseParticleEjector_t *bpe, char **text
       if( bpe->numParticles == MAX_PARTICLES_PER_EJECTOR )
       {
         CG_Printf( S_COLOR_RED "ERROR: ejector has > %d particles\n", MAX_PARTICLES_PER_EJECTOR );
-        return qfalse;
-      }
-
-      if( numBaseParticles == MAX_BASEPARTICLES )
-      {
-        CG_Printf( S_COLOR_RED "ERROR: maximum number of particles (%d) reached\n", MAX_BASEPARTICLES );
         return qfalse;
       }
 
@@ -1388,6 +1461,13 @@ static qboolean CG_ParseParticleSystem( baseParticleSystem_t *bps, char **text_p
 
     if( !Q_stricmp( token, "{" ) )
     {
+      if( numBaseParticleEjectors >= MAX_BASEPARTICLE_EJECTORS )
+      {
+        CG_Printf( S_COLOR_RED "ERROR: maximum number of particle ejectors (%d) reached\n",
+            MAX_BASEPARTICLE_EJECTORS );
+        return qfalse;
+      }
+
       if( !CG_ParseParticleEjector( &baseParticleEjectors[ numBaseParticleEjectors ], text_p ) )
       {
         CG_Printf( S_COLOR_RED "ERROR: failed to parse particle ejector\n" );
@@ -1407,13 +1487,6 @@ static qboolean CG_ParseParticleSystem( baseParticleSystem_t *bps, char **text_p
       if( bps->numEjectors == MAX_EJECTORS_PER_SYSTEM )
       {
         CG_Printf( S_COLOR_RED "ERROR: particle system has > %d ejectors\n", MAX_EJECTORS_PER_SYSTEM );
-        return qfalse;
-      }
-
-      if( numBaseParticleEjectors == MAX_BASEPARTICLE_EJECTORS )
-      {
-        CG_Printf( S_COLOR_RED "ERROR: maximum number of particle ejectors (%d) reached\n",
-            MAX_BASEPARTICLE_EJECTORS );
         return qfalse;
       }
 
@@ -1493,6 +1566,13 @@ static qboolean CG_ParseParticleFile( const char *fileName )
     {
       if( psNameSet )
       {
+        if( numBaseParticleSystems >= MAX_BASEPARTICLE_SYSTEMS )
+        {
+          CG_Printf( S_COLOR_RED "ERROR: maximum number of particle systems (%d) reached\n",
+              MAX_BASEPARTICLE_SYSTEMS );
+          return qfalse;
+        }
+
         Q_strncpyz( baseParticleSystems[ numBaseParticleSystems ].name, psName, MAX_QPATH );
 
         if( !CG_ParseParticleSystem( &baseParticleSystems[ numBaseParticleSystems ], &text_p, psName ) )
@@ -1503,13 +1583,6 @@ static qboolean CG_ParseParticleFile( const char *fileName )
 
         //start parsing particle systems again
         psNameSet = qfalse;
-
-        if( numBaseParticleSystems == MAX_BASEPARTICLE_SYSTEMS )
-        {
-          CG_Printf( S_COLOR_RED "ERROR: maximum number of particle systems (%d) reached\n",
-              MAX_BASEPARTICLE_SYSTEMS );
-          return qfalse;
-        }
 
         numBaseParticleSystems++;
       }
@@ -2082,35 +2155,17 @@ CG_CompactAndSortParticles
 Depth sort the particles
 ===============
 */
-static void CG_CompactAndSortParticles( void )
+static int CG_CompactAndSortParticles( void )
 {
-  int     i, j = 0;
-  int     numParticles;
+  int     i, numParticles = 0;
   vec3_t  delta;
 
   for( i = 0; i < MAX_PARTICLES; i++ )
-    sortedParticles[ i ] = &particles[ i ];
+    if( particles[ i ].valid )
+      sortedParticles[ numParticles++ ] = &particles[ i ];
 
-  if( !cg_depthSortParticles.integer )
-    return;
-
-  for( i = MAX_PARTICLES - 1; i >= 0; i-- )
-  {
-    if( sortedParticles[ i ]->valid )
-    {
-      //find the first hole
-      while( j < MAX_PARTICLES && sortedParticles[ j ]->valid )
-        j++;
-
-      //no more holes
-      if( j >= i )
-        break;
-
-      sortedParticles[ j ] = sortedParticles[ i ];
-    }
-  }
-
-  numParticles = i;
+  if( !cg_depthSortParticles.integer || numParticles < 2 )
+    return numParticles;
 
   //set sort keys
   for( i = 0; i < numParticles; i++ )
@@ -2121,13 +2176,38 @@ static void CG_CompactAndSortParticles( void )
 
   CG_RadixSort( sortedParticles, radixBuffer, numParticles );
 
-  //FIXME: wtf?
-  //reverse order of particles array
+  // Draw translucent sprites back to front.
   for( i = 0; i < numParticles; i++ )
     radixBuffer[ i ] = sortedParticles[ numParticles - i - 1 ];
 
   for( i = 0; i < numParticles; i++ )
     sortedParticles[ i ] = radixBuffer[ i ];
+
+  return numParticles;
+}
+
+static qboolean CG_ThirdPersonParticle( particle_t *p )
+{
+  particleSystem_t *ps = p->parent->parent;
+  return ps->class->thirdPersonOnly && !cg.renderingThirdPerson &&
+         CG_AttachmentCentNum( &ps->attachment ) == cg.snap->ps.clientNum;
+}
+
+static float CG_ParticleRadius( particle_t *p )
+{
+  return CG_LerpValues( p->radius.initial, p->radius.final,
+      CG_CalculateTimeFrac( p->birthTime, p->lifeTime, p->radius.delay ) );
+}
+
+static void CG_AddParticleLight( particle_t *p )
+{
+  baseParticle_t *bp = p->class;
+  trap_R_AddLightToScene( p->origin,
+    CG_LerpValues( p->dLightRadius.initial, p->dLightRadius.final,
+      CG_CalculateTimeFrac( p->birthTime, p->lifeTime, p->dLightRadius.delay ) ),
+      bp->dLightColor[ 0 ] / 255.0f,
+      bp->dLightColor[ 1 ] / 255.0f,
+      bp->dLightColor[ 2 ] / 255.0f );
 }
 
 /*
@@ -2143,48 +2223,27 @@ static void CG_RenderParticle( particle_t *p )
   float                 timeFrac, scale;
   int                   index;
   baseParticle_t        *bp = p->class;
-  particleSystem_t      *ps = p->parent->parent;
-  baseParticleSystem_t  *bps = ps->class;
-  vec3_t                alight, dlight, lightdir;
-  int                   i;
   vec3_t                up = { 0.0f, 0.0f, 1.0f };
 
   memset( &re, 0, (int)sizeof( refEntity_t ) );
 
   timeFrac = CG_CalculateTimeFrac( p->birthTime, p->lifeTime, 0 );
 
-  scale = CG_LerpValues( p->radius.initial,
-                    p->radius.final,
-                    CG_CalculateTimeFrac( p->birthTime,
-                                          p->lifeTime,
-                                          p->radius.delay ) );
+  scale = CG_ParticleRadius( p );
 
   re.shaderTime = p->birthTime / 1000.0f;
 
   if( bp->numFrames )       //shader based
   {
+    vec3_t colorRange;
+
     re.reType = RT_SPRITE;
-
-    //apply environmental lighting to the particle
+    VectorSubtract( bp->finalColor, bp->initialColor, colorRange );
+    VectorMA( bp->initialColor,
+        CG_CalculateTimeFrac( p->birthTime, p->lifeTime, p->colorDelay ),
+        colorRange, re.shaderRGBA );
     if( bp->realLight )
-    {
-      trap_R_LightForPoint( p->origin, alight, dlight, lightdir );
-      for( i = 0; i <= 2; i++ )
-        re.shaderRGBA[ i ] = (byte)alight[ i ];
-    }
-    else
-    {
-      vec3_t  colorRange;
-
-      VectorSubtract( bp->finalColor,
-          bp->initialColor, colorRange );
-
-      VectorMA( bp->initialColor,
-          CG_CalculateTimeFrac( p->birthTime,
-            p->lifeTime,
-            p->colorDelay ),
-          colorRange, re.shaderRGBA );
-    }
+      CG_ApplyEffectLighting( p->origin, re.shaderRGBA );
 
     re.shaderRGBA[ 3 ] = (byte)( (float)0xFF *
                          CG_LerpValues( p->alpha.initial,
@@ -2200,11 +2259,6 @@ static void CG_RenderParticle( particle_t *p )
                         CG_CalculateTimeFrac( p->birthTime,
                                               p->lifeTime,
                                               p->rotation.delay ) );
-
-    // if the view would be "inside" the sprite, kill the sprite
-    // so it doesn't add too much overdraw
-    if( Distance( p->origin, cg.refdef.vieworg ) < re.radius && bp->overdrawProtection )
-      return;
 
     if( bp->framerate == 0.0f )
     {
@@ -2269,20 +2323,8 @@ static void CG_RenderParticle( particle_t *p )
     re.backlerp = p->lf.backlerp;
   }
 
-  if( bps->thirdPersonOnly &&
-      CG_AttachmentCentNum( &ps->attachment ) == cg.snap->ps.clientNum &&
-      !cg.renderingThirdPerson )
+  if( CG_ThirdPersonParticle( p ) )
     re.renderfx |= RF_THIRD_PERSON;
-
-  if( bp->dynamicLight && !( re.renderfx & RF_THIRD_PERSON ) )
-  {
-    trap_R_AddLightToScene( p->origin,
-      CG_LerpValues( p->dLightRadius.initial, p->dLightRadius.final,
-        CG_CalculateTimeFrac( p->birthTime, p->lifeTime, p->dLightRadius.delay ) ),
-        (float)bp->dLightColor[ 0 ] / (float)0xFF,
-        (float)bp->dLightColor[ 1 ] / (float)0xFF,
-        (float)bp->dLightColor[ 2 ] / (float)0xFF );
-  }
 
   VectorCopy( p->origin, re.origin );
 
@@ -2298,7 +2340,7 @@ Add particles to the scene
 */
 void CG_AddParticles( void )
 {
-  int           i;
+  int           i, count, visible = 0;
   particle_t    *p;
   int           numPS = 0, numPE = 0, numP = 0;
 
@@ -2308,25 +2350,33 @@ void CG_AddParticles( void )
   //check each ejector and introduce any new particles
   CG_SpawnNewParticles( );
 
-  //sorting
-  CG_CompactAndSortParticles( );
-
-  for( i = 0; i < MAX_PARTICLES; i++ )
+  // Submit every active emitter before sampling. Sort order must not
+  // determine which lights affect a sprite.
+  count = CG_CompactAndSortParticles( );
+  for( i = 0; i < count; i++ )
   {
     p = sortedParticles[ i ];
 
-    if( p->valid )
+    if( p->birthTime + p->lifeTime <= cg.time )
     {
-      if( p->birthTime + p->lifeTime > cg.time )
-      {
-        //particle is active
-        CG_EvaluateParticlePhysics( p );
-        CG_RenderParticle( p );
-      }
-      else
-        CG_DestroyParticle( p, NULL );
+      CG_DestroyParticle( p, NULL );
+      continue;
     }
+
+    CG_EvaluateParticlePhysics( p );
+    if( !p->valid )
+      continue;
+    if( p->class->numFrames && p->class->overdrawProtection &&
+        Distance( p->origin, cg.refdef.vieworg ) < CG_ParticleRadius( p ) )
+      continue;
+
+    if( p->class->dynamicLight && !CG_ThirdPersonParticle( p ) )
+      CG_AddParticleLight( p );
+    sortedParticles[ visible++ ] = p;
   }
+
+  for( i = 0; i < visible; i++ )
+    CG_RenderParticle( sortedParticles[ i ] );
 
   if( cg_debugParticles.integer >= 2 )
   {

@@ -334,6 +334,7 @@ void trap_R_RegisterFont( const char *fontName, int pointSize, fontInfo_t *font 
 
 void  trap_R_ClearScene( void )
 {
+  CG_ClearEffectLights( );
   syscall( CG_R_CLEARSCENE );
 }
 
@@ -364,17 +365,20 @@ int trap_R_LightForPoint( vec3_t point, vec3_t ambientLight, vec3_t directedLigh
 
 void  trap_R_AddLightToScene( const vec3_t org, float intensity, float r, float g, float b )
 {
+  CG_RecordEffectLight( org, intensity, r, g, b );
   syscall( CG_R_ADDLIGHTTOSCENE, org, PASSFLOAT(intensity), PASSFLOAT(r), PASSFLOAT(g), PASSFLOAT(b) );
 }
 
 void  trap_R_AddAdditiveLightToScene( const vec3_t org, float intensity, float r, float g, float b )
 {
+  CG_RecordEffectLight( org, intensity, r, g, b );
   syscall( CG_R_ADDADDITIVELIGHTTOSCENE, org, PASSFLOAT(intensity), PASSFLOAT(r), PASSFLOAT(g), PASSFLOAT(b) );
 }
 
 void  trap_R_RenderScene( const refdef_t *fd )
 {
   syscall( CG_R_RENDERSCENE, fd );
+  CG_ClearEffectLights( );
 }
 
 void  trap_R_SetColor( const float *rgba )

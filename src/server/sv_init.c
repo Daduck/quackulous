@@ -437,6 +437,7 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	const char	*p;
 
 	// shut down the existing game if it is running
+	SV_DisconnectVirtualBots();
 	SV_ShutdownGameProgs();
 
 	Com_Printf ("------ Server Initialization ------\n");
@@ -534,8 +535,8 @@ void SV_SpawnServer( char *server, qboolean killBots ) {
 	SV_CreateBaseline ();
 
 	for (i=0 ; i<sv_maxclients->integer ; i++) {
-		// send the new gamestate to all connected clients
-		if (svs.clients[i].state >= CS_CONNECTED) {
+		// Bots created during the settling frames have already connected.
+		if (svs.clients[i].state >= CS_CONNECTED && !svs.clients[i].virtualBot) {
 			char	*denied;
 
 			// connect the client again

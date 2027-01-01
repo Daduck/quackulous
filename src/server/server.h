@@ -137,6 +137,7 @@ typedef struct netchan_buffer_s {
 
 typedef struct client_s {
 	clientState_t	state;
+	qboolean		virtualBot;		// allocated by SV_BotAllocateClient, has no network peer
 	char			userinfo[MAX_INFO_STRING];		// name, etc
 
 	char			reliableCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
@@ -361,6 +362,7 @@ void SV_ClientThink (client_t *cl, usercmd_t *cmd);
 
 int SV_BotAllocateClient( void );
 void SV_BotFreeClient( int clientNum );
+void SV_DisconnectVirtualBots( void );
 
 int SV_WriteDownloadToClient(client_t *cl , msg_t *msg);
 int SV_SendDownloadMessages(void);

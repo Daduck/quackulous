@@ -141,7 +141,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	int			i, j;
 	float			jointInvMats[IQM_MAX_JOINTS * 12] = {0.0f};
 	float			*mat, *matInv;
-	size_t			size, joint_names;
+	size_t			size, joint_names, batchBytes = 0, meshTriangles = 0;
 	iqmData_t		*iqmData;
 	srfIQModel_t		*surface;
 	byte			blendIndexesType, blendWeightsType;
@@ -277,6 +277,8 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			}
 			break;
 		case IQM_BLENDINDEXES:
+			if ( indices )
+				return qfalse;
 			if( (vertexarray->format != IQM_INT &&
 				 vertexarray->format != IQM_UBYTE) ||
 				vertexarray->size != 4 ) {
@@ -286,6 +288,8 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			indices = (byte *)header + vertexarray->offset;
 			break;
 		case IQM_BLENDWEIGHTS:
+			if ( weights )
+				return qfalse;
 			if( (vertexarray->format != IQM_FLOAT &&
 				 vertexarray->format != IQM_UBYTE) ||
 			    vertexarray->size != 4 ) {
@@ -347,6 +351,16 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		LL( mesh->first_triangle );
 		LL( mesh->num_triangles );
 
+		meshTriangles += mesh->num_triangles;
+		if ( meshTriangles > header->num_triangles )
+			return qfalse;
+		// Count repeated mesh ranges too. Each triangle can need three
+		// source vertex IDs and three local indices in the batch remap.
+		if ( mesh->num_vertexes >= SHADER_MAX_VERTEXES || mesh->num_triangles >= SHADER_MAX_INDEXES / 3 ) {
+			batchBytes += (size_t)mesh->num_triangles * 6 * sizeof(int);
+			if ( batchBytes > (64u << 20) )
+				return qfalse;
+		}
 		if ( !IQM_ValidMesh( header, mesh ) )
 			return qfalse;
 	}
@@ -486,7 +500,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	}
 
 	// Keep the expanded pose/vertex block bounded before passing an int to Hunk_Alloc.
-	if ( size > (64u << 20) )
+	if ( size + batchBytes > (64u << 20) )
 		return qfalse;
 
 	mod->type = MOD_IQM;

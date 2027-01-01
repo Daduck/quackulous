@@ -1,3 +1,5 @@
+#include "mesh_batch.h"
+
 // Shared by the GL1 and GL2 IQM loaders. All indices must stay inside the
 // mesh, even when the file contains additional vertices in another mesh.
 static qboolean IQM_ValidMesh( const iqmHeader_t *header, const iqmMesh_t *mesh ) {
@@ -28,9 +30,8 @@ static void IQM_BuildBatches( srfIQModel_t *surf ) {
 	iqmBatch_t *batch = &surf->batch;
 	const int *src = surf->data->triangles + 3 * surf->first_triangle;
 	int remaining = surf->num_triangles * 3;
-	int vertices[SHADER_MAX_VERTEXES], indices[SHADER_MAX_INDEXES];
+	meshBatch_t chunk;
 	int *lookup;
-	int i;
 
 	if ( surf->num_vertexes < SHADER_MAX_VERTEXES && remaining < SHADER_MAX_INDEXES ) {
 		batch->firstVertex = surf->first_vertex;
@@ -43,32 +44,21 @@ static void IQM_BuildBatches( srfIQModel_t *surf ) {
 	lookup = ri.Malloc( surf->num_vertexes * (int)sizeof(int) );
 	Com_Memset( lookup, -1, surf->num_vertexes * (int)sizeof(int) );
 	while ( remaining ) {
-		int nv = 0, ni = 0;
-		int *remap;
-		// Reserve a whole triangle and leave the sentinel slots untouched.
-		while ( remaining && nv + 3 < SHADER_MAX_VERTEXES && ni + 3 < SHADER_MAX_INDEXES ) {
-			for ( i = 0; i < 3; i++ ) {
-				int v = *src++;
-				int *local = &lookup[v - surf->first_vertex];
-				if ( *local < 0 ) {
-					*local = nv;
-					vertices[nv++] = v;
-				}
-				indices[ni++] = *local;
-			}
-			remaining -= 3;
-		}
+		int nv, ni, *remap;
+		R_NextMeshBatch( &chunk, lookup, surf->first_vertex, src, remaining );
+		nv = chunk.numVertices;
+		ni = chunk.numIndices;
+		src += ni;
+		remaining -= ni;
 		remap = ri.Hunk_Alloc( (nv + ni) * (int)sizeof(int), h_low );
-		Com_Memcpy( remap, vertices, nv * sizeof(int) );
-		Com_Memcpy( remap + nv, indices, ni * sizeof(int) );
+		Com_Memcpy( remap, chunk.vertices, nv * sizeof(int) );
+		Com_Memcpy( remap + nv, chunk.indices, ni * sizeof(int) );
 		batch->vertices = remap;
 		batch->numVertices = nv;
 		batch->indices = remap + nv;
 		batch->numIndices = ni;
 
 		if ( remaining ) {
-			for ( i = 0; i < nv; i++ )
-				lookup[vertices[i] - surf->first_vertex] = -1;
 			batch->next = ri.Hunk_Alloc( (int)sizeof(*batch), h_low );
 			batch = batch->next;
 		}

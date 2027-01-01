@@ -23,6 +23,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // tr_models.c -- model loading and caching
 
 #include "tr_local.h"
+#include "../renderercommon/md3_batch.h"
 
 #define	LL(x) x=LittleLong(x)
 
@@ -72,9 +73,18 @@ qhandle_t R_RegisterMD3(const char *name, model_t *mod)
 		if(!buf.u)
 			continue;
 		
-		ident = LittleLong(* (unsigned *) buf.u);
-		if (ident == MD3_IDENT)
-			loaded = R_LoadMD3(mod, lod, buf.u, size, name);
+		ident = size >= (int)sizeof(*buf.u) ? LittleLong(*buf.u) : 0;
+		loaded = qfalse;
+		if (ident == MD3_IDENT) {
+			md3Header_t *mesh = MD3_Prepare(buf.v, size, namebuf);
+			if (mesh) {
+				loaded = R_LoadMD3(mod, lod, mesh, LittleLong(mesh->ofsEnd), name);
+				if (mesh != buf.v)
+					ri.Hunk_FreeTempMemory(mesh);
+			} else {
+				ri.Printf(PRINT_WARNING, "R_RegisterMD3: invalid or oversized mesh in %s\n", namebuf);
+			}
+		}
 		else
 			ri.Printf(PRINT_WARNING,"R_RegisterMD3: unknown fileid for %s\n", name);
 		

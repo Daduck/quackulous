@@ -170,6 +170,7 @@ static void SV_MapRestart_f( void ) {
 	sv.state = SS_LOADING;
 	sv.restarting = qtrue;
 
+	SV_DisconnectVirtualBots();
 	SV_RestartGameProgs();
 
 	// run a few frames to allow everything to settle
@@ -187,8 +188,8 @@ static void SV_MapRestart_f( void ) {
 	for (i=0 ; i<sv_maxclients->integer ; i++) {
 		client = &svs.clients[i];
 
-		// send the new gamestate to all connected clients
-		if ( client->state < CS_CONNECTED) {
+		// Bots created during the settling frames have already connected.
+		if ( client->state < CS_CONNECTED || client->virtualBot ) {
 			continue;
 		}
 

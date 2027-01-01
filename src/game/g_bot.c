@@ -69,6 +69,14 @@ gentity_t *Bot_Spawn( const char *name, team_t team ) {
     return NULL;
   }
 
+  // ClientConnect can silently rename duplicate or prohibited names. Do
+  // not create a bot that the host cannot address with the supplied name.
+  if ( Q_stricmp( cl->pers.netname, name ) ) {
+    G_Printf( "Bot_Spawn: choose another name for %s\n", name );
+    Bot_Remove( clientNum );
+    return NULL;
+  }
+
   ClientBegin( clientNum );
 
   // Force join team
@@ -89,6 +97,12 @@ gentity_t *Bot_Spawn( const char *name, team_t team ) {
 
   G_Printf( "Bot %s added to team %d\n", name, team );
   return ent;
+}
+
+void Bot_Remove( int clientNum ) {
+  // Unlike freeing an unconnected bot slot, removing a live client must
+  // also leave the team, clear the spawn queue and unlink its entity.
+  trap_DropClient( clientNum, "bot removed" );
 }
 
 /*
@@ -494,6 +508,174 @@ static void Bot_SetCmdAngles( usercmd_t *cmd, const gclient_t *client, const vec
   cmd->angles[ ROLL ]  = 0;
 }
 
+// After restoring the core and spawn capacity, leave enough build points
+// for a replacement spawn. The final placement checks the actual BP zone.
+static qboolean Bot_CanPlan( gentity_t *ent, buildable_t type, int available ) {
+  return available >= BG_Buildable( type )->buildPoints &&
+         G_CheckBuildSelection( ent, type ) == MN_NONE;
+}
+
+static buildable_t Bot_BuildPlan( gentity_t *ent ) {
+  int count[BA_NUM_BUILDABLES] = { 0 };
+  team_t team = ent->client->pers.teamSelection;
+  int i, available;
+
+  for ( i = MAX_CLIENTS; i < level.num_entities; i++ ) {
+    gentity_t *b = &g_entities[i];
+    if ( b->inuse && b->s.eType == ET_BUILDABLE && b->buildableTeam == team &&
+         b->health > 0 && b->s.modelindex > BA_NONE && b->s.modelindex < BA_NUM_BUILDABLES ) {
+      // Allow the end-of-frame BP tally to catch up with other builders.
+      if ( b->buildTime == level.time )
+        return BA_NONE;
+      count[b->s.modelindex]++;
+    }
+  }
+
+  available = G_GetBuildPoints( ent->client->ps.origin, team );
+  if ( team == TEAM_ALIENS ) {
+    if ( !count[BA_A_OVERMIND] )
+      return BA_A_OVERMIND;
+    if ( !G_Overmind() )
+      return BA_NONE;
+    if ( count[BA_A_SPAWN] < 2 && Bot_CanPlan( ent, BA_A_SPAWN, available ) )
+      return BA_A_SPAWN;
+    available -= BG_Buildable( BA_A_SPAWN )->buildPoints;
+    if ( count[BA_A_ACIDTUBE] < 2 && Bot_CanPlan( ent, BA_A_ACIDTUBE, available ) )
+      return BA_A_ACIDTUBE;
+    if ( !count[BA_A_BOOSTER] && Bot_CanPlan( ent, BA_A_BOOSTER, available ) )
+      return BA_A_BOOSTER;
+    if ( !count[BA_A_BARRICADE] && Bot_CanPlan( ent, BA_A_BARRICADE, available ) )
+      return BA_A_BARRICADE;
+    if ( count[BA_A_ACIDTUBE] == 2 && Bot_CanPlan( ent, BA_A_ACIDTUBE, available ) )
+      return BA_A_ACIDTUBE;
+  } else {
+    if ( !count[BA_H_REACTOR] )
+      return BA_H_REACTOR;
+    if ( !G_Reactor() )
+      return BA_NONE;
+    if ( !G_IsPowered( ent->client->ps.origin ) && !count[BA_H_REPEATER] &&
+         Bot_CanPlan( ent, BA_H_REPEATER, level.humanBuildPoints - BG_Buildable( BA_H_SPAWN )->buildPoints ) )
+      return BA_H_REPEATER;
+    if ( count[BA_H_SPAWN] < 2 && Bot_CanPlan( ent, BA_H_SPAWN, available ) )
+      return BA_H_SPAWN;
+    available -= BG_Buildable( BA_H_SPAWN )->buildPoints;
+    if ( !count[BA_H_ARMOURY] && Bot_CanPlan( ent, BA_H_ARMOURY, available ) )
+      return BA_H_ARMOURY;
+    if ( !count[BA_H_MEDISTAT] && Bot_CanPlan( ent, BA_H_MEDISTAT, available ) )
+      return BA_H_MEDISTAT;
+    if ( count[BA_H_MGTURRET] < 2 && Bot_CanPlan( ent, BA_H_MGTURRET, available ) )
+      return BA_H_MGTURRET;
+  }
+  return BA_NONE;
+}
+
+// CheckCkitRepair in ClientThink_real owns the trace, health and repair
+// delay. Only aim the kit and approach a visible damaged structure here.
+static qboolean Bot_AimRepair( gentity_t *ent, usercmd_t *cmd ) {
+  vec3_t eye, angles;
+  float nearest = 320.0f;
+  int i;
+  qboolean found = qfalse;
+
+  BG_GetClientViewOrigin( &ent->client->ps, eye );
+  for ( i = MAX_CLIENTS; i < level.num_entities; i++ ) {
+    gentity_t *b = &g_entities[i];
+    vec3_t center, dir;
+    float dist;
+    trace_t tr;
+    if ( !b->inuse || b->s.eType != ET_BUILDABLE || b->buildableTeam != TEAM_HUMANS ||
+         !b->spawned || b->deconstruct || b->health <= 0 ||
+         b->health >= BG_Buildable( b->s.modelindex )->health )
+      continue;
+
+    VectorAdd( b->r.absmin, b->r.absmax, center );
+    VectorScale( center, 0.5f, center );
+    VectorSubtract( center, eye, dir );
+    dist = VectorLength( dir );
+    if ( dist >= nearest )
+      continue;
+    trap_Trace( &tr, eye, NULL, NULL, center, ent->s.number, MASK_PLAYERSOLID );
+    if ( tr.entityNum != i )
+      continue;
+    nearest = dist;
+    found = qtrue;
+    vectoangles( dir, angles );
+    Bot_SetCmdAngles( cmd, ent->client, angles );
+    cmd->forwardmove = dist * tr.fraction > 90.0f ? 96 : 0;
+  }
+  return found;
+}
+
+static void Bot_BuilderThink( gentity_t *ent, usercmd_t *cmd ) {
+  gclient_t *client = ent->client;
+  playerState_t *ps = &client->ps;
+  buildable_t plan;
+  vec3_t angles, origin, normal;
+  int distance;
+
+  VectorSet( angles, 0, ps->viewangles[YAW], 0 );
+  Bot_SetCmdAngles( cmd, client, angles );
+  ps->stats[STAT_BUILDABLE] = BA_NONE;
+  if ( ps->pm_type != PM_NORMAL || level.intermissiontime )
+    return;
+
+  // Walk off the spawn before stopping to place anything.
+  if ( level.time - client->respawnTime < 550 || level.time < client->builderMoveUntil ) {
+    cmd->forwardmove = 96;
+    return;
+  }
+  if ( ps->stats[STAT_MISC] > 0 || ps->weaponTime > 0 || level.time < client->nextBuildCheck )
+    return;
+
+  client->nextBuildCheck = level.time + 250;
+  if ( ps->weapon == WP_ABUILD && level.time >= client->lastUpgradeCheckTime + 1000 &&
+       BG_ClassAllowedInStage( PCL_ALIEN_BUILDER0_UPG, g_alienStage.integer ) ) {
+    client->lastUpgradeCheckTime = level.time;
+    if ( G_TryEvolveClass( ent, PCL_ALIEN_BUILDER0_UPG ) )
+      return;
+  }
+  plan = Bot_BuildPlan( ent );
+  if ( ps->weapon == WP_HBUILD && plan != BA_H_REACTOR && Bot_AimRepair( ent, cmd ) ) {
+    client->nextBuildCheck = level.time;
+    return;
+  }
+  if ( plan == BA_NONE || G_CheckBuildSelection( ent, plan ) != MN_NONE ||
+       ps->groundEntityNum == ENTITYNUM_NONE || VectorLengthSquared( ps->velocity ) > 1.0f )
+    return;
+
+  // Preflight on the current aim. Only accept empty sites, never consume
+  // marked structures. Normal weapon fire checks the placement again and
+  // applies build time and build point rules.
+  distance = (int)BG_Class( ps->stats[STAT_CLASS] )->buildDist;
+  if ( G_CanBuild( ent, plan, distance, origin, normal ) == IBE_NONE &&
+       !level.numBuildablesForRemoval &&
+       ( client->pers.teamSelection != TEAM_HUMANS || plan == BA_H_REACTOR ||
+         plan == BA_H_SPAWN || plan == BA_H_REPEATER ||
+         G_GetBuildPoints( origin, TEAM_HUMANS ) >= BG_Buildable( plan )->buildPoints +
+                                                     BG_Buildable( BA_H_SPAWN )->buildPoints ) ) {
+    ps->stats[STAT_BUILDABLE] = plan | SB_VALID_TOGGLEBIT;
+    cmd->buttons |= BUTTON_ATTACK;
+    client->buildTurns = 0;
+    return;
+  }
+
+  // Check eight headings before stepping to another site near the base.
+  angles[YAW] += 45.0f;
+  if ( ++client->buildTurns >= 8 ) {
+    gentity_t *core = client->pers.teamSelection == TEAM_ALIENS ? G_Overmind() : G_Reactor();
+    client->buildTurns = 0;
+    if ( core && Distance( core->r.currentOrigin, ps->origin ) > 280.0f ) {
+      vec3_t dir;
+      VectorSubtract( core->r.currentOrigin, ps->origin, dir );
+      angles[YAW] = vectoyaw( dir );
+    } else {
+      angles[YAW] += 135.0f;
+    }
+    client->builderMoveUntil = level.time + 450;
+  }
+  Bot_SetCmdAngles( cmd, client, angles );
+}
+
 /*
 ==================
 Bot_Think
@@ -527,17 +709,19 @@ void Bot_Think( gentity_t *ent ) {
   // Handle spawn queue entry while spectating/locked
   if ( client->sess.spectatorState != SPECTATOR_NOT ) {
     if ( team == TEAM_ALIENS && !G_SearchSpawnQueue( &level.alienSpawnQueue, clientNum ) ) {
-      if ( BG_ClassIsAllowed( PCL_ALIEN_LEVEL0 ) &&
-           BG_ClassAllowedInStage( PCL_ALIEN_LEVEL0, g_alienStage.integer ) ) {
+      class_t spawnClass = client->pers.builderBot ? PCL_ALIEN_BUILDER0 : PCL_ALIEN_LEVEL0;
+      if ( BG_ClassIsAllowed( spawnClass ) &&
+           BG_ClassAllowedInStage( spawnClass, g_alienStage.integer ) ) {
         if ( G_PushSpawnQueue( &level.alienSpawnQueue, clientNum ) ) {
-          client->pers.classSelection = PCL_ALIEN_LEVEL0;
-          client->ps.stats[ STAT_CLASS ] = PCL_ALIEN_LEVEL0;
+          client->pers.classSelection = spawnClass;
+          client->ps.stats[ STAT_CLASS ] = spawnClass;
         }
       }
     } else if ( team == TEAM_HUMANS && !G_SearchSpawnQueue( &level.humanSpawnQueue, clientNum ) ) {
-      if ( BG_WeaponIsAllowed( WP_MACHINEGUN ) ) {
+      weapon_t spawnItem = client->pers.builderBot ? WP_HBUILD : WP_MACHINEGUN;
+      if ( BG_WeaponIsAllowed( spawnItem ) ) {
         if ( G_PushSpawnQueue( &level.humanSpawnQueue, clientNum ) ) {
-          client->pers.humanItemSelection = WP_MACHINEGUN;
+          client->pers.humanItemSelection = spawnItem;
           client->pers.classSelection = PCL_HUMAN;
           client->ps.stats[ STAT_CLASS ] = PCL_HUMAN;
         }
@@ -581,6 +765,13 @@ void Bot_Think( gentity_t *ent ) {
 
   memset( &cmd, 0, sizeof(cmd) );
   cmd.serverTime = level.time;
+
+  if ( client->pers.builderBot ) {
+    Bot_BuilderThink( ent, &cmd );
+    client->pers.cmd = cmd;
+    ClientThink_real( ent );
+    return;
+  }
 
   // Find combat/objective target
   target = Bot_FindTarget( ent, &hasLOS, &targetDist );
@@ -826,16 +1017,28 @@ void G_CheckBotCount( void ) {
   int alien_count = 0;
   int human_count = 0;
   int needed_bots = g_bot_count.integer;
+  int free_slots = 0;
+  int firstSlot;
 
-  if ( needed_bots > level.maxclients ) {
-    needed_bots = level.maxclients;
-  }
+  if ( level.time < level.nextBotAdjustment )
+    return;
+
+  // Mirror SV_BotAllocateClient. Never fill private slots or the listen host's place.
+  firstSlot = (int)Com_Clamp( 0, level.maxclients, trap_Cvar_VariableIntegerValue( "sv_privateClients" ) );
+  if ( !g_dedicated.integer )
+    firstSlot++;
+
+  if ( needed_bots < 0 )
+    needed_bots = 0;
 
   // Count active bots and team totals
   for ( i = 0; i < level.maxclients; i++ ) {
     gentity_t *ent = &g_entities[i];
+    if ( i >= firstSlot && !ent->inuse &&
+         level.clients[i].pers.connected == CON_DISCONNECTED )
+      free_slots++;
     if ( ent->inuse && ent->client ) {
-      if ( ent->r.svFlags & SVF_BOT ) {
+      if ( ( ent->r.svFlags & SVF_BOT ) && !ent->client->pers.manualBot ) {
         current_bots++;
       }
       if ( ent->client->pers.teamSelection == TEAM_ALIENS ) {
@@ -847,8 +1050,15 @@ void G_CheckBotCount( void ) {
   }
 
   // Spawn bots if we don't have enough
+  // Connect/disconnect broadcasts share real clients' reliable command queues.
+  // Limit each burst, including the settling frames during map_restart.
   if ( current_bots < needed_bots ) {
     int to_spawn = needed_bots - current_bots;
+    if ( to_spawn > 2 )
+      to_spawn = 2;
+    level.nextBotAdjustment = level.time + 300;
+    if ( to_spawn > free_slots )
+      to_spawn = free_slots;
     for ( i = 0; i < to_spawn; i++ ) {
       char name[32];
       team_t team;
@@ -864,16 +1074,23 @@ void G_CheckBotCount( void ) {
         human_count++;
       }
       Com_sprintf( name, sizeof(name), "Bot_%d", rand() % 1000 );
-      Bot_Spawn( name, team );
+      if ( !Bot_Spawn( name, team ) ) {
+        // The server can still be holding a disconnected client's slot.
+        level.nextBotAdjustment = level.time + 5000;
+        break;
+      }
     }
   }
   // Remove bots if we have too many
   else if ( current_bots > needed_bots ) {
     int to_remove = current_bots - needed_bots;
+    if ( to_remove > 2 )
+      to_remove = 2;
+    level.nextBotAdjustment = level.time + 300;
     for ( i = level.maxclients - 1; i >= 0; i-- ) {
       gentity_t *ent = &g_entities[i];
-      if ( ent->inuse && ent->client && ( ent->r.svFlags & SVF_BOT ) ) {
-        trap_BotFreeClient( i );
+      if ( ent->inuse && ent->client && ( ent->r.svFlags & SVF_BOT ) && !ent->client->pers.manualBot ) {
+        Bot_Remove( i );
         to_remove--;
         if ( to_remove <= 0 ) {
           break;

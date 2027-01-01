@@ -2543,48 +2543,43 @@ void Cmd_Sell_f( gentity_t *ent )
 }
 
 
-/*
-=================
-Cmd_Build_f
-=================
-*/
-void Cmd_Build_f( gentity_t *ent )
+// Builder bots and players select blueprints under the same team, stage
+// and permission rules. G_CanBuild still validates the actual placement.
+dynMenu_t G_CheckBuildSelection( gentity_t *ent, buildable_t buildable )
 {
-  char          s[ MAX_TOKEN_CHARS ];
-  buildable_t   buildable;
-  float         dist;
-  vec3_t        origin, normal;
-  team_t        team;
+  team_t team = ent->client->ps.stats[ STAT_TEAM ];
 
   if( ent->client->pers.namelog->denyBuild )
-  {
-    G_TriggerMenu( ent->client->ps.clientNum, MN_B_REVOKED );
-    return;
-  }
+    return MN_B_REVOKED;
 
   if( ent->client->pers.teamSelection == level.surrenderTeam )
-  {
-    G_TriggerMenu( ent->client->ps.clientNum, MN_B_SURRENDER );
-    return;
-  }
-
-  trap_Argv( 1, s, (int)sizeof( s ) );
-
-  buildable = BG_BuildableByName( s )->number;
+    return MN_B_SURRENDER;
 
   if( G_TimeTilSuddenDeath( ) <= 0 )
-  {
-    G_TriggerMenu( ent->client->ps.clientNum, MN_B_SUDDENDEATH );
-    return;
-  }
-
-  team = ent->client->ps.stats[ STAT_TEAM ];
+    return MN_B_SUDDENDEATH;
 
   if( buildable != BA_NONE &&
       ( ( 1 << ent->client->ps.weapon ) & BG_Buildable( buildable )->buildWeapon ) &&
       BG_BuildableIsAllowed( buildable ) &&
       ( ( team == TEAM_ALIENS && BG_BuildableAllowedInStage( buildable, g_alienStage.integer ) ) ||
         ( team == TEAM_HUMANS && BG_BuildableAllowedInStage( buildable, g_humanStage.integer ) ) ) )
+    return MN_NONE;
+
+  return MN_B_CANNOT;
+}
+
+void Cmd_Build_f( gentity_t *ent )
+{
+  char          s[ MAX_TOKEN_CHARS ];
+  buildable_t   buildable;
+  float         dist;
+  vec3_t        origin, normal;
+  dynMenu_t     selection;
+
+  trap_Argv( 1, s, (int)sizeof( s ) );
+  buildable = BG_BuildableByName( s )->number;
+  selection = G_CheckBuildSelection( ent, buildable );
+  if( selection == MN_NONE )
   {
     dynMenu_t err;
     dist = BG_Class( ent->client->ps.stats[ STAT_CLASS ] )->buildDist;
@@ -2654,7 +2649,7 @@ void Cmd_Build_f( gentity_t *ent )
       G_TriggerMenu( ent->client->ps.clientNum, err );
   }
   else
-    G_TriggerMenu( ent->client->ps.clientNum, MN_B_CANNOT );
+    G_TriggerMenu( ent->client->ps.clientNum, selection );
 }
 
 /*
@@ -3220,23 +3215,36 @@ int G_FloodLimited( gentity_t *ent )
 }
 
 void Cmd_AddBot_f( gentity_t *ent ) {
-  char name[32];
+  char name[MAX_TOKEN_CHARS];
   char team_str[16];
+  char role[16];
+  gentity_t *bot;
   team_t team = TEAM_HUMANS;
+  int argc = trap_Argc();
 
-  if ( trap_Argc() < 2 ) {
-    trap_SendServerCommand( ent - g_entities, "print \"usage: addbot <name> [humans|aliens]\n\"" );
+  if ( ent && !ent->client->pers.localClient ) {
+    ADMP( "Only the server host can add bots.\n" );
     return;
   }
 
   trap_Argv( 1, name, sizeof( name ) );
+  trap_Argv( 3, role, sizeof( role ) );
+  if ( argc < 2 || argc > 4 || !name[0] || strlen( name ) >= MAX_NAME_LENGTH ||
+       !Info_Validate( name ) || strchr( name, '\\' ) ||
+       ( argc == 4 && Q_stricmp( role, "builder" ) ) ) {
+    ADMP( "usage: addbot <name> [humans|aliens [builder]]\n" );
+    return;
+  }
 
-  if ( trap_Argc() >= 3 ) {
+  if ( argc >= 3 ) {
     trap_Argv( 2, team_str, sizeof( team_str ) );
     if ( !Q_stricmp( team_str, "aliens" ) || !Q_stricmp( team_str, "alien" ) ) {
       team = TEAM_ALIENS;
     } else if ( !Q_stricmp( team_str, "humans" ) || !Q_stricmp( team_str, "human" ) ) {
       team = TEAM_HUMANS;
+    } else {
+      ADMP( "usage: addbot <name> [humans|aliens [builder]]\n" );
+      return;
     }
   } else {
     int alien_count = 0, human_count = 0;
@@ -3255,15 +3263,30 @@ void Cmd_AddBot_f( gentity_t *ent ) {
     }
   }
 
-  Bot_Spawn( name, team );
+  // Reject conflicts before announcing a connection to everyone.
+  if ( !G_admin_name_check( NULL, name, NULL, 0 ) || !Q_stricmp( name, "UnnamedPlayer" ) ) {
+    ADMP( "Choose another bot name.\n" );
+    return;
+  }
+  bot = Bot_Spawn( name, team );
+  if ( bot ) {
+    bot->client->pers.manualBot = qtrue;
+    bot->client->pers.builderBot = argc == 4;
+  } else {
+    ADMP( "Unable to add bot. Check the name and available player slots.\n" );
+  }
 }
 
 void Cmd_RemoveBot_f( gentity_t *ent ) {
   char name[32];
   int i;
 
-  if ( trap_Argc() < 2 ) {
-    trap_SendServerCommand( ent - g_entities, "print \"usage: removebot <name>\n\"" );
+  if ( ent && !ent->client->pers.localClient ) {
+    ADMP( "Only the server host can remove bots.\n" );
+    return;
+  }
+  if ( trap_Argc() != 2 ) {
+    ADMP( "usage: removebot <name>\n" );
     return;
   }
 
@@ -3273,14 +3296,14 @@ void Cmd_RemoveBot_f( gentity_t *ent ) {
     gentity_t *bot = &g_entities[i];
     if ( bot->inuse && bot->client && ( bot->r.svFlags & SVF_BOT ) ) {
       if ( !Q_stricmp( bot->client->pers.netname, name ) ) {
-        trap_BotFreeClient( i );
+        Bot_Remove( i );
         G_Printf( "Removed bot %s\n", name );
         return;
       }
     }
   }
 
-  trap_SendServerCommand( ent - g_entities, va( "print \"bot %s not found\n\"", name ) );
+  ADMP( va( "bot %s not found\n", name ) );
 }
 
 commands_t cmds[ ] = {

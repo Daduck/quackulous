@@ -532,7 +532,15 @@ if(QUACK_BUILD_SERVER AND BUILD_TESTING)
       -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bot-progression-smoke.ps1"
       -RuntimeRoot "$<TARGET_FILE_DIR:quackulous-dedicated>"
   )
-  set_tests_properties(server_bot_progression_smoke PROPERTIES
+  add_test(
+    NAME server_bot_builders_smoke
+    COMMAND powershell
+      -ExecutionPolicy Bypass
+      -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bot-progression-smoke.ps1"
+      -RuntimeRoot "$<TARGET_FILE_DIR:quackulous-dedicated>"
+      -Builders -Map transit
+  )
+  set_tests_properties(server_bot_progression_smoke server_bot_builders_smoke PROPERTIES
     LABELS "smoke;server;bots;interactive"
     TIMEOUT 90
   )

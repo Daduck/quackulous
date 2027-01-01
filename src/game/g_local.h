@@ -319,6 +319,8 @@ typedef struct
   float               evolveHealthFraction;
   weapon_t            humanItemSelection; // humans have a starting item
   team_t              teamSelection;      // player team (copied to ps.stats[ STAT_TEAM ])
+  qboolean            manualBot;          // explicit addbot, outside the automatic quota
+  qboolean            builderBot;         // retain the selected role across respawns
 
   int                 teamChangeTime;     // level.time of last team change
   namelog_t           *namelog;
@@ -455,6 +457,9 @@ struct gclient_s
   int                 pathIndex;
   int                 lastPathRecalcTime;
   int                 lastUpgradeCheckTime;
+  int                 nextBuildCheck;
+  int                 buildTurns;
+  int                 builderMoveUntil;
   int                 stuckCount;
   vec3_t              lastOrigin;
 };
@@ -579,6 +584,7 @@ typedef struct
   qboolean          restarted;                    // waiting for a map_restart to fire
 
   int               numConnectedClients;
+  int               nextBotAdjustment;         // pace quota changes and back off on refusal
   int               numNonSpectatorClients;       // includes connecting clients
   int               numPlayingClients;            // connected, non-spectators
   int               sortedClients[MAX_CLIENTS];   // sorted by score
@@ -804,6 +810,7 @@ qboolean          G_BuildableRange( vec3_t origin, float r, buildable_t buildabl
 void              G_ClearDeconMarks( void );
 itemBuildError_t  G_CanBuild( gentity_t *ent, buildable_t buildable, int distance, vec3_t origin, vec3_t normal );
 qboolean          G_BuildIfValid( gentity_t *ent, buildable_t buildable );
+dynMenu_t         G_CheckBuildSelection( gentity_t *ent, buildable_t buildable );
 void              G_SetBuildableAnim( gentity_t *ent, buildableAnimNumber_t anim, qboolean force );
 void              G_SetIdleBuildableAnim( gentity_t *ent, buildableAnimNumber_t anim );
 void              G_SpawnBuildable(gentity_t *ent, buildable_t buildable);
@@ -1257,6 +1264,9 @@ qboolean  G_TrySellUpgrade( gentity_t *ent, upgrade_t upgrade );
 // Bot AI functions
 void      ClientThink_real( gentity_t *ent );
 gentity_t *Bot_Spawn( const char *name, team_t team );
+void      Bot_Remove( int clientNum );
+void      Cmd_AddBot_f( gentity_t *ent );
+void      Cmd_RemoveBot_f( gentity_t *ent );
 void      Bot_Think( gentity_t *ent );
 void      G_CheckBotCount( void );
 

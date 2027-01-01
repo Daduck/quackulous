@@ -22,7 +22,7 @@ Install Git and the native C++ toolchain in Visual Studio.
 - MSVC build tools for x64/x86
 - `C++ CMake tools for Windows`
 
-For a playable build and the interactive tests, copy the PK3 files from your local Tremulous installation into `gamedata/base/`, including `data-1.1.0.pk3` and `map-tremor-1.1.0.pk3`. These files stay outside Git. Run the bootstrap from the repository root.
+For a playable build and the interactive tests, copy the PK3 files from your local Tremulous installation into `gamedata/base/`, including `data-1.1.0.pk3` and `map-tremor-1.1.0.pk3`. The builder test also needs `map-transit-1.1.0.pk3`. These files stay outside Git. Run the bootstrap from the repository root.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap-windows.ps1 -Configuration Debug
@@ -60,7 +60,21 @@ cmake --build --preset windows-msvc-debug
 ctest --preset windows-msvc-debug-smoke
 ```
 
-Run all tests with `ctest --test-dir build/windows-msvc -C Debug --output-on-failure`. Substitute `Release` after a Release build. Add `-LE interactive` for the headless subset. The interactive tests use isolated home directories and cover native startup, GL1 and GL2, display modes, audio, bots and a client/server handshake. The IQM and GL2 lighting tests create their own model and lighting data.
+Run all tests with `ctest --test-dir build/windows-msvc -C Debug --output-on-failure`. Substitute `Release` after a Release build. Add `-LE interactive` for the headless subset. The interactive tests use isolated home directories and cover native startup, GL1 and GL2, display modes, audio, bots and a client/server handshake. The model and lighting tests generate their own IQM and MD3 meshes, particle definition, direction maps and HDR probes.
+
+## Playing with bots
+
+Start a local map and use the host or dedicated server console. Transit has room for both teams to expand.
+
+```text
+map transit
+addbot Granger aliens builder
+addbot Engineer humans builder
+```
+
+Omit `builder` for a combat bot. Use a unique player name and remove a bot with `removebot Engineer`. Only the host or server console can manage bots. Manually added bots last until removal, a map change or a restart. Automatic bots follow `g_bot_count` separately. Set `g_bot_team` to 0 for automatic balancing, 1 for aliens or 2 for humans. Private slots and a local host slot are reserved. Bots count toward team strength and scores. Only players vote and signal readiness between rounds.
+
+Builders use the team's current build points, stage, equipment, placement checks and cooldowns. They look for sites near the base, protect the core and spawn capacity, then add support and defense. Human builders can approach visible damaged buildings with a construction kit. A supplied base can leave a builder idle. For local checks run `ctest --test-dir build/windows-msvc -C Debug -L bots --output-on-failure` with both maps installed.
 
 ## Optional materials and lighting
 

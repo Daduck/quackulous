@@ -17,54 +17,102 @@
     shadowColor 0.1 0.1 0.1 0.25      // shadow color
   }
 
-
-
-
+#define NAV_X   42
+#define NAV_W   164
+#define ACCENT  .29 .96 .85 1
+#define PLAY_BG .035 .19 .20 .95
+#define NAV_BG  .025 .065 .09 .77
+#define NAV_FG  .87 .94 .96 1
 
   menuDef
   {
     name main
     fullScreen MENU_TRUE
-    rect 0 0 640 480        // Size and position of the menu
-    visible MENU_TRUE       // Visible on open
-    focusColor 1 .75 0 1        // Menu focus color for text and items
-    background "ui/assets/mainmenu.jpg"
+    rect 0 0 640 480
+    visible MENU_TRUE
+    focusColor .015 .075 .085 1
+    background "ui/assets/credits_splash.jpg"
     aspectBias ASPECT_NONE
 
-    onOpen { uiScript stopRefresh ; playlooped "sound/ui/heartbeat.wav" }
+    onOpen
+    {
+      uiScript stopRefresh;
+      playlooped "sound/ui/heartbeat.wav";
+      setfocus navPlay
+    }
     onESC { open quit_popmenu }
 
+    // The hangar fills the frame. Keep the model and controls at a common
+    // pixel aspect ratio as the screen widens around the composition.
     itemDef
     {
-      name splashmodel
+      name hangarTint
       rect 0 0 640 480
-      type ITEM_TYPE_MODEL
-      style WINDOW_STYLE_EMPTY
-      asset_model "models/splash/splash_screen.md3"
-      model_fovx 32.0
-      model_fovy 24.0
-      model_angle 180
+      style WINDOW_STYLE_FILLED
+      backcolor .012 .055 .085 .40
       visible MENU_TRUE
       decoration
     }
 
-#define X      536
-#define Y      20
-#define W      64
-#define ELEM_H 20
+    itemDef
+    {
+      name overmind
+      rect 184 0 456 480
+      aspectBias ALIGN_CENTER
+      type ITEM_TYPE_MODEL
+      style WINDOW_STYLE_EMPTY
+      asset_model "models/buildables/overmind/overmind.md3"
+      model_fovx 31.5
+      model_angle 146
+      forecolor .72 1 .93 .56  // cool key light, radius 280
+      visible MENU_TRUE
+      decoration
+    }
 
     itemDef
     {
-      name mainmenu
-      text "Play"
-      type ITEM_TYPE_BUTTON
-      style WINDOW_STYLE_EMPTY
-      textstyle ITEM_TEXTSTYLE_NORMAL
-      rect X Y W ELEM_H
-      textalign ALIGN_RIGHT
-      textscale .416
-      forecolor 1 1 1 1
+      name titleMark
+      rect NAV_X 56 48 3
+      aspectBias ALIGN_CENTER
+      style WINDOW_STYLE_FILLED
+      backcolor ACCENT
       visible MENU_TRUE
+      decoration
+    }
+
+    itemDef
+    {
+      name title
+      type ITEM_TYPE_TEXT
+      text "QUACKULOUS"
+      rect NAV_X 63 380 64
+      aspectBias ALIGN_CENTER
+      textalign ALIGN_LEFT
+      textvalign VALIGN_CENTER
+      textscale 1.12
+      textstyle ITEM_TEXTSTYLE_SHADOWED
+      forecolor .96 .99 1 1
+      visible MENU_TRUE
+      decoration
+    }
+
+    itemDef
+    {
+      name navPlay
+      type ITEM_TYPE_BUTTON
+      text "PLAY"
+      rect NAV_X 158 NAV_W 38
+      aspectBias ALIGN_CENTER
+      style WINDOW_STYLE_FILLED
+      backcolor PLAY_BG
+      forecolor ACCENT
+      textalign ALIGN_LEFT
+      textalignx 14
+      textvalign VALIGN_CENTER
+      textscale .49
+      visible MENU_TRUE
+      onFocus { setcolor backcolor ACCENT }
+      leaveFocus { setcolor backcolor PLAY_BG }
       action
       {
         play "sound/misc/menu1.wav";
@@ -74,17 +122,21 @@
 
     itemDef
     {
-      name mainmenu
-      text "News"
+      name navNews
       type ITEM_TYPE_BUTTON
-      style WINDOW_STYLE_EMPTY
-      textstyle ITEM_TEXTSTYLE_NORMAL
-      textscale .416
-      rect X (Y+(1*ELEM_H)) W ELEM_H
-      textalign ALIGN_RIGHT
-      backcolor 0 0 0 0
-      forecolor 1 1 1 1
+      text "NEWS"
+      rect NAV_X 200 NAV_W 32
+      aspectBias ALIGN_CENTER
+      style WINDOW_STYLE_FILLED
+      backcolor NAV_BG
+      forecolor NAV_FG
+      textalign ALIGN_LEFT
+      textalignx 14
+      textvalign VALIGN_CENTER
+      textscale .39
       visible MENU_TRUE
+      onFocus { setcolor backcolor ACCENT }
+      leaveFocus { setcolor backcolor NAV_BG }
       action
       {
         play "sound/misc/menu1.wav";
@@ -94,17 +146,21 @@
 
     itemDef
     {
-      name mainmenu
-      text "Options"
+      name navOptions
       type ITEM_TYPE_BUTTON
-      style WINDOW_STYLE_EMPTY
-      textstyle ITEM_TEXTSTYLE_NORMAL
-      textscale .416
-      rect X (Y+(2*ELEM_H)) W ELEM_H
-      textalign ALIGN_RIGHT
-      backcolor 0 0 0 0
-      forecolor 1 1 1 1
+      text "OPTIONS"
+      rect NAV_X 236 NAV_W 32
+      aspectBias ALIGN_CENTER
+      style WINDOW_STYLE_FILLED
+      backcolor NAV_BG
+      forecolor NAV_FG
+      textalign ALIGN_LEFT
+      textalignx 14
+      textvalign VALIGN_CENTER
+      textscale .39
       visible MENU_TRUE
+      onFocus { setcolor backcolor ACCENT }
+      leaveFocus { setcolor backcolor NAV_BG }
       action
       {
         play "sound/misc/menu1.wav";
@@ -114,17 +170,21 @@
 
     itemDef
     {
-      name mainmenu
-      text "Demos"
+      name navDemos
       type ITEM_TYPE_BUTTON
-      style WINDOW_STYLE_EMPTY
-      textstyle ITEM_TEXTSTYLE_NORMAL
-      textscale .416
-      rect X (Y+(3*ELEM_H)) W ELEM_H
-      textalign ALIGN_RIGHT
-      backcolor 0 0 0 0
-      forecolor 1 1 1 1
+      text "DEMOS"
+      rect NAV_X 272 NAV_W 32
+      aspectBias ALIGN_CENTER
+      style WINDOW_STYLE_FILLED
+      backcolor NAV_BG
+      forecolor NAV_FG
+      textalign ALIGN_LEFT
+      textalignx 14
+      textvalign VALIGN_CENTER
+      textscale .39
       visible MENU_TRUE
+      onFocus { setcolor backcolor ACCENT }
+      leaveFocus { setcolor backcolor NAV_BG }
       action
       {
         play "sound/misc/menu1.wav";
@@ -134,17 +194,21 @@
 
     itemDef
     {
-      name mainmenu
-      text "Mods"
+      name navMods
       type ITEM_TYPE_BUTTON
-      style WINDOW_STYLE_EMPTY
-      textstyle ITEM_TEXTSTYLE_NORMAL
-      textscale .416
-      rect X (Y+(4*ELEM_H)) W ELEM_H
-      textalign ALIGN_RIGHT
-      backcolor 0 0 0 0
-      forecolor 1 1 1 1
+      text "MODS"
+      rect NAV_X 308 NAV_W 32
+      aspectBias ALIGN_CENTER
+      style WINDOW_STYLE_FILLED
+      backcolor NAV_BG
+      forecolor NAV_FG
+      textalign ALIGN_LEFT
+      textalignx 14
+      textvalign VALIGN_CENTER
+      textscale .39
       visible MENU_TRUE
+      onFocus { setcolor backcolor ACCENT }
+      leaveFocus { setcolor backcolor NAV_BG }
       action
       {
         play "sound/misc/menu1.wav";
@@ -154,16 +218,21 @@
 
     itemDef
     {
-      name mainmenu
-      text "Quit"
+      name navQuit
       type ITEM_TYPE_BUTTON
-      style WINDOW_STYLE_EMPTY
-      textstyle ITEM_TEXTSTYLE_NORMAL
-      rect X (Y+(5*ELEM_H)) W ELEM_H
-      textscale .416
-      textalign ALIGN_RIGHT
-      forecolor 1 1 1 1
+      text "QUIT"
+      rect NAV_X 360 NAV_W 32
+      aspectBias ALIGN_CENTER
+      style WINDOW_STYLE_FILLED
+      backcolor NAV_BG
+      forecolor NAV_FG
+      textalign ALIGN_LEFT
+      textalignx 14
+      textvalign VALIGN_CENTER
+      textscale .39
       visible MENU_TRUE
+      onFocus { setcolor backcolor ACCENT }
+      leaveFocus { setcolor backcolor NAV_BG }
       action
       {
         play "sound/misc/menu1.wav";
@@ -173,15 +242,25 @@
 
     itemDef
     {
+      name footer
+      rect 0 436 640 44
+      style WINDOW_STYLE_FILLED
+      backcolor .01 .026 .04 .94
+      visible MENU_TRUE
+      decoration
+    }
+
+    itemDef
+    {
       name copyright
       type ITEM_TYPE_TEXT
       text "Tremulous (C) 2005-2009 darklegion development"
-      style WINDOW_STYLE_EMPTY
-      textstyle ITEM_TEXTSTYLE_NORMAL
-      textscale .25
-      rect 0 450 640 10
-      textalign ALIGN_CENTER
-      forecolor .75 .75 .75 .75
+      rect NAV_X 436 420 44
+      aspectBias ALIGN_CENTER
+      textalign ALIGN_LEFT
+      textvalign VALIGN_CENTER
+      textscale .24
+      forecolor .63 .72 .76 1
       visible MENU_TRUE
       decoration
     }

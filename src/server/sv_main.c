@@ -137,8 +137,8 @@ void SV_AddServerCommand( client_t *client, const char *cmd ) {
 //		return;
 //	}
 
-	// do not send commands until the gamestate has been sent
-	if( client->state < CS_PRIMED )
+	// Virtual clients have no receiver to acknowledge reliable commands.
+	if( client->state < CS_PRIMED || client->virtualBot )
 		return;
 
 	client->reliableSequence++;
@@ -893,6 +893,11 @@ static void SV_CalcPings( void ) {
 			cl->ping = 999;
 			continue;
 		}
+		if ( cl->virtualBot ) {
+			ps = SV_GameClientNum( i );
+			ps->ping = cl->ping = 0;
+			continue;
+		}
 
 		total = 0;
 		count = 0;
@@ -942,6 +947,9 @@ static void SV_CheckTimeouts( void ) {
 	zombiepoint = svs.time - 1000 * sv_zombietime->integer;
 
 	for (i=0,cl=svs.clients ; i < sv_maxclients->integer ; i++,cl++) {
+		if ( cl->virtualBot )
+			continue;	// no incoming packets
+
 		// message times may be wrong across a changelevel
 		if (cl->lastPacketTime > svs.time) {
 			cl->lastPacketTime = svs.time;

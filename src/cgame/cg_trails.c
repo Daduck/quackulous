@@ -116,150 +116,97 @@ static void CG_CalculateBeamNodeProperties( trailBeam_t *tb )
   }
 }
 
-/*
-===============
-CG_LightVertex
-
-Lights a particular vertex
-===============
-*/
-static void CG_LightVertex( vec3_t point, byte alpha, byte *rgba )
+// Build one camera-facing edge per node. A joint is shared by the segments
+// on either side, including its texture coordinate, light sample and fade.
+static void CG_RibbonEdge( trailBeamNode_t *node, const vec3_t side,
+                           qboolean realLight, polyVert_t edge[ 2 ] )
 {
-  int     i;
-  vec3_t  alight, dlight, lightdir;
+  int i;
 
-  trap_R_LightForPoint( point, alight, dlight, lightdir );
-  for( i = 0; i <= 2; i++ )
-    rgba[ i ] = (int)alight[ i ];
+  VectorCopy( node->color, edge[ 0 ].modulate );
+  if( realLight )
+    CG_ApplyEffectLighting( node->position, edge[ 0 ].modulate );
+  edge[ 0 ].modulate[ 3 ] = node->alpha;
+  memcpy( edge[ 1 ].modulate, edge[ 0 ].modulate, 4 );
 
-  rgba[ 3 ] = alpha;
+  for( i = 0; i < 2; i++ )
+  {
+    float offset = i ? node->halfWidth : -node->halfWidth;
+    VectorMA( node->position, offset, side, edge[ i ].xyz );
+    edge[ i ].st[ 0 ] = node->textureCoord;
+    edge[ i ].st[ 1 ] = (float)i;
+  }
 }
 
-/*
-===============
-CG_RenderBeam
-
-Renders a beam
-===============
-*/
 static void CG_RenderBeam( trailBeam_t *tb )
 {
-  trailBeamNode_t   *i = NULL;
-  trailBeamNode_t   *prev = NULL;
-  trailBeamNode_t   *next = NULL;
-  vec3_t            up;
-  polyVert_t        verts[ ( MAX_TRAIL_BEAM_NODES - 1 ) * 4 ];
-  int               numVerts = 0;
-  baseTrailBeam_t   *btb;
-  trailSystem_t     *ts;
-  baseTrailSystem_t *bts;
+  trailBeamNode_t *node, *previous = NULL;
+  trailSystem_t   *ts;
+  polyVert_t      verts[ ( MAX_TRAIL_BEAM_NODES - 1 ) * 4 ];
+  polyVert_t      edge[ 2 ];
+  vec3_t          lastSide;
+  int             count = 0;
 
-  if( !tb || !tb->nodes )
+  if( !tb || !tb->valid || !tb->nodes || !tb->nodes->next )
     return;
 
-  btb = tb->class;
   ts = tb->parent;
-  bts = ts->class;
-
-  if( bts->thirdPersonOnly &&
+  if( ts->class->thirdPersonOnly &&
       ( CG_AttachmentCentNum( &ts->frontAttachment ) == cg.snap->ps.clientNum ||
         CG_AttachmentCentNum( &ts->backAttachment ) == cg.snap->ps.clientNum ) &&
       !cg.renderingThirdPerson )
     return;
 
   CG_CalculateBeamNodeProperties( tb );
+  VectorCopy( cg.refdef.viewaxis[ 1 ], lastSide );
 
-  i = tb->nodes;
-
-  do
+  for( node = tb->nodes; node; node = node->next )
   {
-    prev = i->prev;
-    next = i->next;
+    trailBeamNode_t *next = node->next;
+    vec3_t view, tangent, side;
 
-    if( prev && next )
+    // Stationary trails initially have multiple coincident samples.
+    if( next && DistanceSquared( node->position, next->position ) < 0.0001f )
+      continue;
+    if( !previous && !next )
+      return;
+
+    VectorSubtract( cg.refdef.vieworg, node->position, view );
+    VectorSubtract( next ? next->position : node->position,
+                    previous ? previous->position : node->position, tangent );
+    CrossProduct( view, tangent, side );
+
+    // A bend seen end-on can reverse the cross product. Preserve edge
+    // order so the two triangles never swap sides at the joint.
+    if( VectorNormalize( side ) < 0.0001f )
+      VectorCopy( lastSide, side );
+    else if( previous && DotProduct( side, lastSide ) < 0.0f )
+      VectorNegate( side, side );
+    VectorCopy( side, lastSide );
+
+    // AddPolys draws triangle fans. Expand the strip into adjacent quads
+    // in the original winding order and submit them together.
+    if( previous )
     {
-      //this node has two neighbours
-      GetPerpendicularViewVector( cg.refdef.vieworg, next->position, prev->position, up );
+      verts[ count++ ] = edge[ 0 ];
+      verts[ count++ ] = edge[ 1 ];
     }
-    else if( !prev && next )
+    CG_RibbonEdge( node, side, tb->class->realLight, edge );
+    if( previous )
     {
-      //this is the front
-      GetPerpendicularViewVector( cg.refdef.vieworg, next->position, i->position, up );
+      verts[ count++ ] = edge[ 1 ];
+      verts[ count++ ] = edge[ 0 ];
     }
-    else if( prev && !next )
-    {
-      //this is the back
-      GetPerpendicularViewVector( cg.refdef.vieworg, i->position, prev->position, up );
-    }
-    else
-      break;
+    previous = node;
+  }
 
-    if( prev )
-    {
-      VectorMA( i->position, i->halfWidth, up, verts[ numVerts ].xyz );
-      verts[ numVerts ].st[ 0 ] = i->textureCoord;
-      verts[ numVerts ].st[ 1 ] = 1.0f;
-
-      if( btb->realLight )
-        CG_LightVertex( verts[ numVerts ].xyz, i->alpha, verts[ numVerts ].modulate );
-      else
-      {
-        VectorCopy( i->color, verts[ numVerts ].modulate );
-        verts[ numVerts ].modulate[ 3 ] = i->alpha;
-      }
-
-      numVerts++;
-
-      VectorMA( i->position, -i->halfWidth, up, verts[ numVerts ].xyz );
-      verts[ numVerts ].st[ 0 ] = i->textureCoord;
-      verts[ numVerts ].st[ 1 ] = 0.0f;
-
-      if( btb->realLight )
-        CG_LightVertex( verts[ numVerts ].xyz, i->alpha, verts[ numVerts ].modulate );
-      else
-      {
-        VectorCopy( i->color, verts[ numVerts ].modulate );
-        verts[ numVerts ].modulate[ 3 ] = i->alpha;
-      }
-
-      numVerts++;
-    }
-
-    if( next )
-    {
-      VectorMA( i->position, -i->halfWidth, up, verts[ numVerts ].xyz );
-      verts[ numVerts ].st[ 0 ] = i->textureCoord;
-      verts[ numVerts ].st[ 1 ] = 0.0f;
-
-      if( btb->realLight )
-        CG_LightVertex( verts[ numVerts ].xyz, i->alpha, verts[ numVerts ].modulate );
-      else
-      {
-        VectorCopy( i->color, verts[ numVerts ].modulate );
-        verts[ numVerts ].modulate[ 3 ] = i->alpha;
-      }
-
-      numVerts++;
-
-      VectorMA( i->position, i->halfWidth, up, verts[ numVerts ].xyz );
-      verts[ numVerts ].st[ 0 ] = i->textureCoord;
-      verts[ numVerts ].st[ 1 ] = 1.0f;
-
-      if( btb->realLight )
-        CG_LightVertex( verts[ numVerts ].xyz, i->alpha, verts[ numVerts ].modulate );
-      else
-      {
-        VectorCopy( i->color, verts[ numVerts ].modulate );
-        verts[ numVerts ].modulate[ 3 ] = i->alpha;
-      }
-
-      numVerts++;
-    }
-
-    i = i->next;
-  } while( i );
-
-  trap_R_AddPolysToScene( tb->class->shader, 4, &verts[ 0 ], numVerts / 4 );
+  if( count )
+  {
+    trap_R_AddPolysToScene( tb->class->shader, 4, verts, count / 4 );
+    if( cg_debugTrails.integer >= 2 )
+      CG_Printf( "Ribbon %s: %d segments%s\n", ts->class->name, count / 4,
+                   tb->class->realLight ? " lit" : "" );
+  }
 }
 
 /*
@@ -458,7 +405,7 @@ static void CG_ApplyJitters( trailBeam_t *tb )
   trailBeamNode_t *start;
   trailBeamNode_t *end;
 
-  if( !tb || !tb->nodes )
+  if( !tb || !tb->nodes || !tb->nodes->next || !tb->class->numJitters )
     return;
 
   btb = tb->class;
@@ -488,6 +435,9 @@ static void CG_ApplyJitters( trailBeam_t *tb )
 
     if( CG_Attached( &ts->backAttachment ) && end->prev )
       end = end->prev;
+
+    if( end->next == start )
+      return;
   }
 
   for( i = start; i; i = i->next )
@@ -560,19 +510,33 @@ static void CG_UpdateBeam( trailBeam_t *tb )
   btb = tb->class;
   ts = tb->parent;
 
+  if( !CG_Attached( &ts->frontAttachment ) )
+  {
+    tb->valid = qfalse;
+    return;
+  }
+
   deltaTime = cg.time - tb->lastEvalTime;
   tb->lastEvalTime = cg.time;
 
-  // first make sure this beam has enough nodes
-  if( ts->destroyTime <= 0 || btb->fadeOutTime > 0 )
+  // Only a double-ended beam keeps its full length while fading.
+  // Replenishing a detached tail here would prevent it ever expiring.
+  if( ts->destroyTime <= 0 ||
+      ( btb->fadeOutTime > 0 && CG_Attached( &ts->backAttachment ) ) )
   {
     nodesToAdd = btb->numSegments - CG_CountBeamNodes( tb ) + 1;
 
-    while( nodesToAdd-- )
+    while( nodesToAdd-- > 0 )
     {
       i = CG_AppendBeamNode( tb );
 
-      if( !tb->nodes->next && CG_Attached( &ts->frontAttachment ) )
+      if( !i )
+      {
+        tb->valid = qfalse;
+        return;
+      }
+
+      if( !i->prev )
       {
         // this is the first node to be added
         if( !CG_AttachmentPoint( &ts->frontAttachment, i->refPosition ) )
@@ -584,6 +548,11 @@ static void CG_UpdateBeam( trailBeam_t *tb )
   }
 
   numNodes = CG_CountBeamNodes( tb );
+  if( !numNodes )
+  {
+    tb->valid = qfalse;
+    return;
+  }
 
   for( i = tb->nodes; i; i = i->next )
     VectorCopy( i->refPosition, i->position );
@@ -714,6 +683,8 @@ static qboolean CG_ParseTrailBeam( baseTrailBeam_t *btb, char **text_p )
 
       btb->numSegments = atoi_neg( token, qfalse );
 
+      if( btb->numSegments < 1 )
+        btb->numSegments = 1;
       if( btb->numSegments >= MAX_TRAIL_BEAM_NODES )
       {
         btb->numSegments = MAX_TRAIL_BEAM_NODES - 1;
@@ -818,6 +789,8 @@ static qboolean CG_ParseTrailBeam( baseTrailBeam_t *btb, char **text_p )
         break;
 
       btb->segmentTime = atoi_neg( token, qfalse );
+      if( btb->segmentTime < 1 )
+        btb->segmentTime = 1;
       continue;
     }
     else if( !Q_stricmp( token, "fadeOutTime" ) )
@@ -884,6 +857,8 @@ static qboolean CG_ParseTrailBeam( baseTrailBeam_t *btb, char **text_p )
           break;
 
         btb->repeatLength = atof_neg( token, qfalse );
+        if( btb->repeatLength <= 0.0f )
+          btb->repeatLength = 1.0f;
       }
       else
       {
@@ -984,6 +959,13 @@ static qboolean CG_ParseTrailSystem( baseTrailSystem_t *bts, char **text_p, cons
 
     if( !Q_stricmp( token, "{" ) )
     {
+      if( numBaseTrailBeams >= MAX_BASETRAIL_BEAMS )
+      {
+        CG_Printf( S_COLOR_RED "ERROR: maximum number of trail beams (%d) reached\n",
+            MAX_BASETRAIL_BEAMS );
+        return qfalse;
+      }
+
       CG_InitialiseBaseTrailBeam( &baseTrailBeams[ numBaseTrailBeams ] );
 
       if( !CG_ParseTrailBeam( &baseTrailBeams[ numBaseTrailBeams ], text_p ) )
@@ -997,19 +979,11 @@ static qboolean CG_ParseTrailSystem( baseTrailSystem_t *bts, char **text_p, cons
         CG_Printf( S_COLOR_RED "ERROR: trail system has > %d beams\n", MAX_BEAMS_PER_SYSTEM );
         return qfalse;
       }
-      else if( numBaseTrailBeams == MAX_BASETRAIL_BEAMS )
-      {
-        CG_Printf( S_COLOR_RED "ERROR: maximum number of trail beams (%d) reached\n",
-            MAX_BASETRAIL_BEAMS );
-        return qfalse;
-      }
-      else
-      {
-        //start parsing beams again
-        bts->beams[ bts->numBeams ] = &baseTrailBeams[ numBaseTrailBeams ];
-        bts->numBeams++;
-        numBaseTrailBeams++;
-      }
+
+      //start parsing beams again
+      bts->beams[ bts->numBeams ] = &baseTrailBeams[ numBaseTrailBeams ];
+      bts->numBeams++;
+      numBaseTrailBeams++;
       continue;
     }
     else if( !Q_stricmp( token, "thirdPersonOnly" ) )
@@ -1092,6 +1066,13 @@ static qboolean CG_ParseTrailFile( const char *fileName )
     {
       if( tsNameSet )
       {
+        if( numBaseTrailSystems >= MAX_BASETRAIL_SYSTEMS )
+        {
+          CG_Printf( S_COLOR_RED "ERROR: maximum number of trail systems (%d) reached\n",
+              MAX_BASETRAIL_SYSTEMS );
+          return qfalse;
+        }
+
         //check for name space clashes
         for( i = 0; i < numBaseTrailSystems; i++ )
         {
@@ -1113,14 +1094,7 @@ static qboolean CG_ParseTrailFile( const char *fileName )
         //start parsing trail systems again
         tsNameSet = qfalse;
 
-        if( numBaseTrailSystems == MAX_BASETRAIL_SYSTEMS )
-        {
-          CG_Printf( S_COLOR_RED "ERROR: maximum number of trail systems (%d) reached\n",
-              MAX_BASETRAIL_SYSTEMS );
-          return qfalse;
-        }
-        else
-          numBaseTrailSystems++;
+        numBaseTrailSystems++;
 
         continue;
       }
@@ -1537,8 +1511,24 @@ void CG_TestTS_f( void )
 
     if( CG_IsTrailSystemValid( &testTS ) )
     {
-      CG_SetAttachmentCent( &testTS->frontAttachment, &cg_entities[ 0 ] );
-      CG_AttachToCent( &testTS->frontAttachment );
+      // Optional distance exercises double-attached beams without a weapon.
+      if( trap_Argc( ) >= 3 )
+      {
+        vec3_t start, end;
+        float distance = Com_Clamp( 16.0f, 8192.0f, atof( CG_Argv( 2 ) ) );
+        VectorMA( cg.refdef.vieworg, 12.0f, cg.refdef.viewaxis[ 0 ], start );
+        VectorMA( start, -6.0f, cg.refdef.viewaxis[ 2 ], start );
+        VectorMA( cg.refdef.vieworg, distance, cg.refdef.viewaxis[ 0 ], end );
+        CG_SetAttachmentPoint( &testTS->frontAttachment, start );
+        CG_AttachToPoint( &testTS->frontAttachment );
+        CG_SetAttachmentPoint( &testTS->backAttachment, end );
+        CG_AttachToPoint( &testTS->backAttachment );
+      }
+      else
+      {
+        CG_SetAttachmentCent( &testTS->frontAttachment, &cg_entities[ 0 ] );
+        CG_AttachToCent( &testTS->frontAttachment );
+      }
     }
   }
 }

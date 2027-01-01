@@ -16,7 +16,7 @@
 
 ## Current phase
 
-- Phase M-P2 and M-P3 are in progress. P0 and P1 are the renderer baseline.
+- Graphics phases M-P2 and M-P3 and bot phase 4 are in progress. P0 and P1 are the renderer baseline.
 - Overall status: `in_progress`
 - Milestone (M): GL2 renderer enabled and stable; game runs at native resolution on modern GPUs
 - Milestone (D): `done` — all vendored C libraries and shadowed `src/SDL2/` + `src/AL/` headers removed; all C dependencies pinned in `vcpkg.json` (`0cd8f102740ded67d1f23db399054666f3b95c90`); Debug & Release clean (0 warnings) with 12/12 Debug smoke (incl. OpenAL), `dedicated_version` (1/1), and Release runtime checks (3/3) passing
@@ -72,6 +72,16 @@
 | P3.1 | Large IQM meshes and attachment tags | `in_progress` | GL1 and GL2 remap large meshes at registration. CPU animation and interpolated `tag_back` pass the generated grid test. Legacy models retain a head-tag fallback. |
 | P3.3 | Map lighting and refraction | `in_progress` | GL2 accepts optional directional PNGs and HDR DDS probes. Fixture data exercises the loaders. Production relighting and distortion are open. |
 
+### 2027-01-01 follow-up after `897856e4`
+
+- **P2.2** Native cgame collects up to 32 lights per scene for `realLight`. Mass Driver uses a bright core and a lit halo with shared edges. Rendering uses the existing quad API. Light sampling uses distance attenuation without shadow tests.
+- **P2.3** The main menu keeps Play, News, Options, Demos, Mods, Quit and Esc. It opens with Play focused and shows a lit Overmind using existing game assets.
+- **P3.1** GL1 and GL2 share MD3 and IQM index remapping. The new two-frame MD3 fixture has 4,096 vertices and 7,938 triangles. It splits into five surfaces and preserves the interpolated attachment at (2, 3, 8).
+- **AI phase 4** Opt-in builder bots use normal team construction rules. Human builders seek nearby repair targets. Automatic quotas exclude manual bots. The server separates virtual slots from clients that need network acknowledgements. Manual bots reset at map changes and restarts.
+- **Checks** The dedicated Transit run recorded an Armoury built by Engineer and an Acid Tube built by Granger. A separate local run handled 150 broadcasts, removal and reuse, a restart and a map change. On a three-slot listen server with one private slot and a quota of six, the host and one automatic bot stayed in slots 1 and 2 across a restart. The GL2 lighting test exercises both particle lighting and the lit Mass Driver halo. A standalone local check compared all 23,814 MD3 triangle corners with the source grid, including UVs and both animation frames, and rejected a short file, a bad index and an unterminated tag.
+
+Local CTest passed 16/16 in Debug and Release. After tightening bot name validation, the two bot tests and multiplayer handshake passed again in Debug and the full Release suite passed. Repair under fire, advanced evolution and coordinated defense still need match testing.
+
 ### 2027-01-01 review of `113d4ad2`
 
 - Fixed a menu parse failure at item 129 of 133. The menu now has 136 items under a 160-item limit. Startup checks reject menu and weapon configuration errors. Stock guns use frame zero when the optional sequence file is absent. Hand movement still follows the torso.
@@ -102,10 +112,10 @@
 
 1. **[Phase M-P3] Skeletal Models, Forward+ Lighting & Map Relighting**
 - [ ] `P2` Check combat, feedback toggles and team changes in a match. Finish the materials, effects and menu work tracked in BACKLOG.md.
-- [ ] `P3.1` Add GL2 GPU skinning and animation blending, address the legacy MD3 limit and replace placeholder hands with rigged production assets.
+- [ ] `P3.1` Add GL2 GPU skinning and animation blending and replace placeholder hands with rigged production assets.
 - [ ] `P3.2` Clustered/Tiled Forward+ dynamic lighting (`MAX_DLIGHTS > 32`) with shadow-capable point lights
 - [ ] `P3.3` Produce map-specific direction maps and filtered HDR probes, verify their appearance and add screen-space distortion.
 2. **[AI Bots / Future Tracks]**
-- [ ] Phase 4 AI Bots: Base Construction & Granger/Builder AI (and Phase 5: Team Strategy & Coordination)
+- [ ] Verify builder repairs and core recovery under attack, then develop team strategy and coordination.
 - [ ] Incremental Rust `nav-core` extraction from `src/game/g_nav.c` (once Rust toolchain is installed)
 

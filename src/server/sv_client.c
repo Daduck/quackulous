@@ -428,18 +428,17 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 		return;		// already dropped
 	}
 
-	// see if we already have a challenge for this ip
-	challenge = &svs.challenges[0];
-
-	for (i = 0 ; i < MAX_CHALLENGES ; i++, challenge++) {
-		if ( NET_CompareAdr( drop->netchan.remoteAddress, challenge->adr ) ) {
-			Com_Memset(challenge, 0, (int)sizeof(*challenge));
-			break;
+	if ( !drop->virtualBot ) {
+		// Only network clients have an IP challenge.
+		challenge = &svs.challenges[0];
+		for (i = 0 ; i < MAX_CHALLENGES ; i++, challenge++) {
+			if ( NET_CompareAdr( drop->netchan.remoteAddress, challenge->adr ) ) {
+				Com_Memset(challenge, 0, (int)sizeof(*challenge));
+				break;
+			}
 		}
+		SV_FreeClient(drop);
 	}
-
-	// Free all allocated data on the client structure
-	SV_FreeClient(drop);
 
 	// tell everyone why they got dropped
 	SV_SendServerCommand( NULL, "print \"%s" S_COLOR_WHITE " %s\n\"", drop->name, reason );
@@ -448,14 +447,15 @@ void SV_DropClient( client_t *drop, const char *reason ) {
 	// this will remove the body, among other things
 	VM_Call( gvm, GAME_CLIENT_DISCONNECT, drop - svs.clients );
 
-	// add the disconnect command
-	SV_SendServerCommand( drop, "disconnect \"%s\"", reason);
-
-	// nuke user info
-	SV_SetUserinfo( drop - svs.clients, "" );
-	
-	Com_DPrintf( "Going to CS_ZOMBIE for %s\n", drop->name );
-	drop->state = CS_ZOMBIE;		// become free in a few seconds
+	if ( drop->virtualBot ) {
+		// There is no final packet to resend. Release the slot immediately.
+		SV_BotFreeClient( (int)(drop - svs.clients) );
+	} else {
+		SV_SendServerCommand( drop, "disconnect \"%s\"", reason);
+		SV_SetUserinfo( drop - svs.clients, "" );
+		Com_DPrintf( "Going to CS_ZOMBIE for %s\n", drop->name );
+		drop->state = CS_ZOMBIE;		// become free in a few seconds
+	}
 
 	// if this was the last client on the server, send a heartbeat
 	// to the master so it is known the server is empty
@@ -1762,14 +1762,19 @@ SV_BotAllocateClient
 int SV_BotAllocateClient( void ) {
 	int			i;
 	client_t	*cl;
+	// Game startup frames can spawn bots before the listen host connects.
+	int firstSlot = (int)Com_Clamp(0, sv_maxclients->integer, sv_privateClients->integer);
+	if ( !com_dedicated->integer )
+		firstSlot++;
 
 	// Allocate from the back to avoid occupying front human slots
-	for ( i = sv_maxclients->integer - 1 ; i >= 0 ; i-- ) {
+	for ( i = sv_maxclients->integer - 1 ; i >= firstSlot ; i-- ) {
 		cl = &svs.clients[i];
 		if ( cl->state == CS_FREE ) {
 			Com_Memset( cl, 0, (int)sizeof(client_t) );
 			cl->gentity = SV_GentityNum( i );
 			cl->state = CS_ACTIVE;
+			cl->virtualBot = qtrue;
 			cl->netchan.remoteAddress.type = NA_BAD; // local virtual client
 			cl->rate = 25000; // default rate to avoid division by zero and rate limit issues
 			cl->lastPacketTime = svs.time;
@@ -1798,12 +1803,32 @@ void SV_BotFreeClient( int clientNum ) {
 	}
 
 	cl = &svs.clients[clientNum];
-	if ( cl->state == CS_FREE ) {
+	if ( !cl->virtualBot ) {
 		return;
 	}
 
 	SV_FreeClient( cl );
+	SV_SetUserinfo( clientNum, "" );
+	if ( cl->gentity )
+		cl->gentity->r.svFlags &= ~SVF_BOT;
+	cl->gentity = NULL;
+	cl->virtualBot = qfalse;
 	cl->state = CS_FREE;
-	cl->gentity->r.svFlags &= ~SVF_BOT;
+}
+
+// Virtual clients belong to the current game VM. Run game cleanup while
+// its entities are still valid. The new map creates its own automatic bots.
+void SV_DisconnectVirtualBots( void ) {
+	int i;
+
+	if ( !gvm || !svs.clients )
+		return;
+
+	for ( i = 0; i < sv_maxclients->integer; i++ ) {
+		if ( svs.clients[i].virtualBot ) {
+			VM_Call( gvm, GAME_CLIENT_DISCONNECT, i );
+			SV_BotFreeClient( i );
+		}
+	}
 }
 

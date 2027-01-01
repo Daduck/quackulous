@@ -523,6 +523,16 @@ static void Svcmd_ListMapsWrapper( void )
   Cmd_ListMaps_f( NULL );
 }
 
+static void Svcmd_AddBot_f( void )
+{
+  Cmd_AddBot_f( NULL );
+}
+
+static void Svcmd_RemoveBot_f( void )
+{
+  Cmd_RemoveBot_f( NULL );
+}
+
 static void Svcmd_SuddenDeath_f( void )
 {
   char secs[ 5 ];
@@ -548,6 +558,7 @@ struct svcmd
   void     ( *function )( void );
 } svcmds[ ] = {
   { "a", qtrue, Svcmd_MessageWrapper },
+  { "addbot", qfalse, Svcmd_AddBot_f },
   { "admitDefeat", qfalse, Svcmd_AdmitDefeat_f },
   { "advanceMapRotation", qfalse, Svcmd_G_AdvanceMapRotation_f },
   { "alienWin", qfalse, Svcmd_TeamWin_f },
@@ -572,6 +583,7 @@ struct svcmd
   { "nav_stats", qfalse, NAV_ServerCommand_f },
   { "pr", qfalse, Svcmd_Pr_f },
   { "printqueue", qfalse, Svcmd_PrintQueue_f },
+  { "removebot", qfalse, Svcmd_RemoveBot_f },
   { "say", qtrue, Svcmd_MessageWrapper },
   { "say_team", qtrue, Svcmd_TeamMessage_f },
   { "status", qfalse, Svcmd_Status_f },

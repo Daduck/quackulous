@@ -1846,6 +1846,9 @@ qboolean            CG_IsParticleSystemValid( particleSystem_t **ps );
 void                CG_SetParticleSystemNormal( particleSystem_t *ps, vec3_t normal );
 
 void                CG_AddParticles( void );
+void                CG_ClearEffectLights( void );
+void                CG_RecordEffectLight( const vec3_t origin, float radius, float r, float g, float b );
+void                CG_ApplyEffectLighting( vec3_t point, byte *rgb );
 
 void                CG_ParticleSystemEntity( centity_t *cent );
 

@@ -404,8 +404,8 @@ qboolean G_admin_name_check( gentity_t *ent, char *name, char *err, int len )
     if( client->pers.connected == CON_DISCONNECTED )
       continue;
 
-    // can rename ones self to the same name using different colors
-    if( i == ( ent - g_entities ) )
+    // A proposed bot name has no current client or admin identity.
+    if( ent && i == ( ent - g_entities ) )
       continue;
 
     G_SanitiseString( client->pers.netname, testName, (int)sizeof( testName ) );
@@ -422,7 +422,7 @@ qboolean G_admin_name_check( gentity_t *ent, char *name, char *err, int len )
     if( admin->level < 1 )
       continue;
     G_SanitiseString( admin->name, testName, (int)sizeof( testName ) );
-    if( !strcmp( name2, testName ) && ent->client->pers.admin != admin )
+    if( !strcmp( name2, testName ) && ( !ent || ent->client->pers.admin != admin ) )
     {
       if( err && len > 0 )
         Com_sprintf( err, len, "The name '%s^7' belongs to an admin, "

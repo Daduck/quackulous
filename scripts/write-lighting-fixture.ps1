@@ -2,6 +2,29 @@
 function Write-LightingFixture {
   param([Parameter(Mandatory = $true)][string]$BasePath)
 
+  $scriptDir = Join-Path $BasePath 'scripts'
+  New-Item -ItemType Directory -Force -Path $scriptDir | Out-Null
+  @'
+smoke/spark
+{
+  ejector
+  {
+    particle
+    {
+      shader sync gfx/sprites/poisoncloud
+      realLight
+      dynamicLight 0 128 - { 1.0 0.0 0.0 }
+      radius 0 5.0 -
+      alpha 0 0.7 -
+      lifeTime 1400
+    }
+    count 1
+    delay 0
+    period 100 - 0
+  }
+}
+'@ | Set-Content -Encoding ASCII -LiteralPath (Join-Path $scriptDir 'smoke.particle')
+
   $mapDir = Join-Path $BasePath 'maps/tremor'
   $probeDir = Join-Path $BasePath 'cubemaps/tremor'
   New-Item -ItemType Directory -Force -Path $mapDir, $probeDir | Out-Null

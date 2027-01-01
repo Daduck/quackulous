@@ -3744,6 +3744,10 @@ qboolean G_BuildIfValid( gentity_t *ent, buildable_t buildable )
   switch( G_CanBuild( ent, buildable, dist, origin, normal ) )
   {
     case IBE_NONE:
+      // Check the final placement even if the builder moved since aiming.
+      if( ent->client->pers.builderBot && level.numBuildablesForRemoval )
+        return qfalse;
+
       G_Build( ent, buildable, origin, normal, ent->s.apos.trBase );
       return qtrue;
 

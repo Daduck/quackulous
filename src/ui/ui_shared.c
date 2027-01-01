@@ -23,6 +23,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "ui_shared.h"
 
+void trap_R_AddLightToScene( const vec3_t org, float intensity, float r, float g, float b );
+
 #define SCROLL_TIME_START         500
 #define SCROLL_TIME_ADJUST        150
 #define SCROLL_TIME_ADJUSTOFFSET  40
@@ -5435,6 +5437,16 @@ void Item_Model_Paint( itemDef_t *item )
   VectorCopy( origin, ent.lightingOrigin );
   ent.renderfx = RF_LIGHTING_ORIGIN | RF_NOSHADOW;
   VectorCopy( ent.origin, ent.oldorigin );
+
+  // Model items can opt into an upper-left key light with forecolor.
+  // Its alpha sets the radius in this isolated RDF_NOWORLDMODEL scene.
+  if( item->window.flags & WINDOW_FORECOLORSET )
+  {
+    vec3_t key;
+    const float *color = item->window.foreColor;
+    VectorSet( key, origin[0] - 85.0f, origin[1] + 65.0f, origin[2] + 84.0f );
+    trap_R_AddLightToScene( key, 500.0f * color[3], color[0], color[1], color[2] );
+  }
 
   DC->addRefEntityToScene( &ent );
   DC->renderScene( &refdef );

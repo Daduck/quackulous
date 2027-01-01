@@ -1455,7 +1455,9 @@ void CalculateRanks( void )
       level.numConnectedClients++;
       P[ i ] = (char)'0' + level.clients[ i ].pers.teamSelection;
 
-      level.numVotingClients[ TEAM_NONE ]++;
+      // Bots count for team balance and scores, but never cast votes.
+      if( !( g_entities[ i ].r.svFlags & SVF_BOT ) )
+        level.numVotingClients[ TEAM_NONE ]++;
 
       if( level.clients[ i ].pers.connected != CON_CONNECTED )
         continue;
@@ -1463,6 +1465,8 @@ void CalculateRanks( void )
       if( level.clients[ i ].pers.teamSelection != TEAM_NONE )
       {
         level.numPlayingClients++;
+        if( !( g_entities[ i ].r.svFlags & SVF_BOT ) )
+          level.numVotingClients[ level.clients[ i ].pers.teamSelection ]++;
         if( level.clients[ i ].pers.teamSelection == TEAM_ALIENS )
         {
           level.numAlienClients++;
@@ -1480,8 +1484,6 @@ void CalculateRanks( void )
   }
   level.numNonSpectatorClients = level.numLiveAlienClients +
     level.numLiveHumanClients;
-  level.numVotingClients[ TEAM_ALIENS ] = level.numAlienClients;
-  level.numVotingClients[ TEAM_HUMANS ] = level.numHumanClients;
   P[ i ] = '\0';
   trap_Cvar_Set( "P", P );
 
@@ -1934,7 +1936,7 @@ void CheckIntermissionExit( void )
   {
     cl = level.clients + i;
 
-    if( cl->pers.connected != CON_CONNECTED )
+    if( cl->pers.connected != CON_CONNECTED || ( g_entities[ i ].r.svFlags & SVF_BOT ) )
       continue;
 
     if( cl->ps.stats[ STAT_TEAM ] == TEAM_NONE )
