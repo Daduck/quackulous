@@ -191,7 +191,7 @@ static long hashForString( const char *str )
 
   while( str[i] != '\0' )
   {
-    letter = tolower( str[i] );
+    letter = tolower( (unsigned char)str[i] );
     hash += ( long )( letter ) * ( i + 119 );
     i++;
   }
@@ -1972,7 +1972,7 @@ static float UI_Parse_Indent( const char **text )
   int         numDigits;
   float       pixels;
 
-  while( isdigit( *p ) || *p == '.' )
+  while( isdigit( (unsigned char)*p ) || *p == '.' )
     p++;
 
   if( *p != INDENT_MARKER )
@@ -2095,7 +2095,7 @@ float UI_Text_Height( const char *text, float scale )
       }
       else
       {
-        glyph = &font->glyphs[( int )*s];
+        glyph = &font->glyphs[ (unsigned char)*s ];
 
         if( max < glyph->height )
           max = glyph->height;
@@ -2240,7 +2240,7 @@ static void UI_Text_Paint_Generic( float x, float y, float scale, float gapAdjus
   {
     const char *t = s;
     float charWidth = UI_Char_Width( &t, scale );
-    glyph = &font->glyphs[ (int)*s ];
+    glyph = &font->glyphs[ (unsigned char)*s ];
 
     if( maxX && charWidth + x > *maxX )
     {
@@ -2342,7 +2342,7 @@ static void UI_Text_Paint_Generic( float x, float y, float scale, float gapAdjus
 
     if( cursorX >= 0 && !( ( DC->realTime / BLINK_DIVISOR ) & 1 ) )
     {
-      glyph = &font->glyphs[ (int)cursor ];
+      glyph = &font->glyphs[ (unsigned char)cursor ];
       UI_Text_PaintChar( cursorX, y, useScale, glyph, 0.0f );
     }
   }
@@ -4320,7 +4320,7 @@ static void SkipWhiteSpace( const char **text, char *lastColor )
   {
     SkipColorCodes( text, lastColor );
 
-    if( **text != '\n' && isspace( **text ) )
+    if( **text != '\n' && isspace( (unsigned char)**text ) )
       (*text)++;
     else
       break;
@@ -4383,7 +4383,7 @@ const char *Item_Text_Wrap( const char *text, float scale, float width )
         break;
       }
 
-      if( !previousCharIsSpace && isspace( *q ) )
+      if( !previousCharIsSpace && isspace( (unsigned char)*q ) )
         eol = q;
 
       textWidth += UI_Char_Width( &q, scale );

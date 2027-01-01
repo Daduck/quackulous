@@ -399,6 +399,8 @@ static void CG_MapRestart( void )
     CG_Printf( "CG_MapRestart\n" );
 
   CG_InitMarkPolys( );
+  memset( cg.killFeed, 0, sizeof( cg.killFeed ) );
+  cg.killFeedIndex = 0;
 
   // make sure the "3 frags left" warnings play again
   cg.fraglimitWarnings = 0;

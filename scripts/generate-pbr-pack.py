@@ -1,15 +1,19 @@
 """Generate calibrated PBR normal (_n.png) and ORM (_orm.png) maps for Quackulous.
 
-Outputs to gamedata/base/z_quackulous-pbr.pk3 using data-1.1.0.pk3 and preferring
+Defaults to gamedata/base/z_quackulous-pbr.pk3 using data-1.1.0.pk3 and preferring
 higher-resolution diffuse overrides from z_data-1.1.0-hd.pk3 when available.
+Add --map-pk3 gamedata/base/map-tremor-1.1.0.pk3 for map-specific textures.
+Requires Python 3.10+, Pillow and NumPy.
 """
 
 from __future__ import annotations
 
+import argparse
 import io
 import os
 import tempfile
 import zipfile
+from contextlib import ExitStack
 from pathlib import Path
 
 import numpy as np
@@ -117,9 +121,9 @@ def generate_orm(
     return Image.fromarray(rgb, mode="RGB")
 
 
-def should_process(path: str) -> bool:
+def should_process(path: str, *, map_archive: bool = False) -> bool:
     low = path.lower()
-    if not low.startswith(TARGET_PREFIXES):
+    if not low.startswith(TARGET_PREFIXES) and not (map_archive and low.startswith("textures/")):
         return False
     if not low.endswith(IMAGE_EXTS):
         return False
@@ -134,82 +138,90 @@ def should_process(path: str) -> bool:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--map-pk3", type=Path, action="append", default=[],
+                        help="Also process textures from this map archive (repeatable)")
+    parser.add_argument("--output", type=Path, default=OUT_PK3,
+                        help="Destination PK3, e.g. build/pbr-test.pk3")
+    args = parser.parse_args()
     if not BASE_PK3.exists():
         raise FileNotFoundError(f"Missing base archive: {BASE_PK3}")
 
-    sources: dict[str, tuple[str, str]] = {}  # stem_lower -> (pk3_label, member_name)
-    with zipfile.ZipFile(BASE_PK3, "r") as base:
-        for n in base.namelist():
-            if should_process(n):
-                stem_l = n.rsplit(".", 1)[0].lower()
-                sources[stem_l] = ("base", n)
+    maps = [p.resolve() for p in args.map_pk3]
+    output = args.output.resolve()
+    if output in (BASE_PK3.resolve(), HD_PK3.resolve(), *maps):
+        parser.error("--output must differ from the input archives")
 
-    if HD_PK3.exists():
-        with zipfile.ZipFile(HD_PK3, "r") as hd:
-            for n in hd.namelist():
-                if should_process(n):
-                    stem_l = n.rsplit(".", 1)[0].lower()
-                    sources[stem_l] = ("hd", n)
+    sources: dict[str, tuple[zipfile.ZipFile, str]] = {}
+    with ExitStack() as stack:
+        # Stock PK3 order is data, maps, HD. Later archives override earlier ones.
+        paths = [BASE_PK3, *sorted(maps, key=lambda p: p.name.lower())]
+        if HD_PK3.exists():
+            paths.append(HD_PK3)
+        for path in paths:
+            archive = stack.enter_context(zipfile.ZipFile(path))
+            for name in archive.namelist():
+                stem = name.rsplit(".", 1)[0].lower()
+                if should_process(name, map_archive=path in maps or stem in sources):
+                    sources[stem] = (archive, name)
+        print(f"Found {len(sources)} target textures for PBR generation.")
 
-    print(f"Found {len(sources)} target textures for PBR generation.")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix="z_pbr_", suffix=".tmp", dir=output.parent)
+        os.close(fd)
+        try:
+            count = write_pack(sources, tmp_name)
+            os.replace(tmp_name, output)
+        finally:
+            Path(tmp_name).unlink(missing_ok=True)
 
-    fd, tmp_name = tempfile.mkstemp(prefix="z_pbr_", suffix=".pk3", dir=OUT_PK3.parent)
-    os.close(fd)
+    size_mb = output.stat().st_size / (1024 * 1024)
+    print(f"Wrote {output} ({count} material pairs = {count * 2} maps, {size_mb:.1f} MB).")
+
+
+def write_pack(sources: dict[str, tuple[zipfile.ZipFile, str]], tmp_name: str) -> int:
     count = 0
-    try:
-        with (
-            zipfile.ZipFile(BASE_PK3, "r") as base,
-            zipfile.ZipFile(HD_PK3, "r") if HD_PK3.exists() else open(os.devnull, "rb") as hd_or_null,
-            zipfile.ZipFile(tmp_name, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as out,
-        ):
-            hd = hd_or_null if HD_PK3.exists() else None
-            for stem_l in sorted(sources):
-                src_label, member = sources[stem_l]
-                raw = (hd if (src_label == "hd" and hd is not None) else base).read(member)
-                try:
-                    im = Image.open(io.BytesIO(raw)).convert("RGB")
-                except Exception as exc:
-                    print(f"  SKIP {member}: {exc}")
-                    continue
+    with zipfile.ZipFile(tmp_name, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as out:
+        for stem_l in sorted(sources):
+            archive, member = sources[stem_l]
+            raw = archive.read(member)
+            try:
+                im = Image.open(io.BytesIO(raw)).convert("RGB")
+            except Exception as exc:
+                print(f"  SKIP {member}: {exc}")
+                continue
 
-                # Cap huge maps at 512 for fast load & modest VRAM during P2 baseline
-                w, h = im.size
-                if max(w, h) > 512:
-                    scale = 512.0 / float(max(w, h))
-                    nw = max(4, int(round(w * scale / 4)) * 4)
-                    nh = max(4, int(round(h * scale / 4)) * 4)
-                    im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+            # Cap huge maps at 512 for fast load & modest VRAM during P2 baseline
+            w, h = im.size
+            if max(w, h) > 512:
+                scale = 512.0 / float(max(w, h))
+                nw = max(4, int(round(w * scale / 4)) * 4)
+                nh = max(4, int(round(h * scale / 4)) * 4)
+                im = im.resize((nw, nh), Image.Resampling.LANCZOS)
 
-                arr = np.asarray(im, dtype=np.float32) / 255.0
-                lum = 0.2126 * arr[..., 0] + 0.7152 * arr[..., 1] + 0.0722 * arr[..., 2]
-                cmax = arr.max(axis=-1)
-                cmin = arr.min(axis=-1)
-                sat = np.where(cmax > 1e-4, (cmax - cmin) / np.maximum(cmax, 1e-4), 0.0)
+            arr = np.asarray(im, dtype=np.float32) / 255.0
+            lum = 0.2126 * arr[..., 0] + 0.7152 * arr[..., 1] + 0.0722 * arr[..., 2]
+            cmax = arr.max(axis=-1)
+            cmin = arr.min(axis=-1)
+            sat = np.where(cmax > 1e-4, (cmax - cmin) / np.maximum(cmax, 1e-4), 0.0)
 
-                metallic, r_min, r_max, n_strength = classify_material(stem_l)
-                stem = member.rsplit(".", 1)[0]
+            metallic, r_min, r_max, n_strength = classify_material(stem_l)
+            stem = member.rsplit(".", 1)[0]
 
-                n_img = generate_normal_height(lum, n_strength)
-                orm_img = generate_orm(lum, sat, metallic, r_min, r_max)
+            n_img = generate_normal_height(lum, n_strength)
+            orm_img = generate_orm(lum, sat, metallic, r_min, r_max)
 
-                nbuf = io.BytesIO()
-                n_img.save(nbuf, format="PNG")
-                out.writestr(f"{stem}_n.png", nbuf.getvalue())
+            nbuf = io.BytesIO()
+            n_img.save(nbuf, format="PNG")
+            out.writestr(f"{stem}_n.png", nbuf.getvalue())
 
-                obuf = io.BytesIO()
-                orm_img.save(obuf, format="PNG")
-                out.writestr(f"{stem}_orm.png", obuf.getvalue())
+            obuf = io.BytesIO()
+            orm_img.save(obuf, format="PNG")
+            out.writestr(f"{stem}_orm.png", obuf.getvalue())
 
-                count += 1
+            count += 1
 
-        os.replace(tmp_name, OUT_PK3)
-    except Exception:
-        if os.path.exists(tmp_name):
-            os.remove(tmp_name)
-        raise
-
-    size_mb = OUT_PK3.stat().st_size / (1024 * 1024)
-    print(f"Wrote {OUT_PK3} ({count} material pairs = {count * 2} maps, {size_mb:.1f} MB).")
+    return count
 
 
 if __name__ == "__main__":

@@ -78,7 +78,11 @@ static void GLimp_InitConfigStrings( void )
 	vendor = qglGetString(GL_VENDOR);
 	renderer = qglGetString(GL_RENDERER);
 	version = qglGetString(GL_VERSION);
+#if defined(RENDERER_OPENGL2)
+	extensions = NULL; // Core profiles require indexed extension enumeration.
+#else
 	extensions = qglGetString(GL_EXTENSIONS);
+#endif
 
 	Q_strncpyz(glConfig.vendor_string, vendor ? (const char *)vendor : "Unknown", (int)sizeof(glConfig.vendor_string));
 	Q_strncpyz(glConfig.renderer_string, renderer ? (const char *)renderer : "Unknown", (int)sizeof(glConfig.renderer_string));
@@ -764,7 +768,11 @@ static void GLimp_InitExtensions( void )
 			if ( qglActiveTextureARB )
 			{
 				GLint glint = 0;
+#if defined(RENDERER_OPENGL2)
+				qglGetIntegerv( GL_MAX_TEXTURE_IMAGE_UNITS, &glint );
+#else
 				qglGetIntegerv( GL_MAX_TEXTURE_UNITS_ARB, &glint );
+#endif
 				glConfig.numTextureUnits = (int) glint;
 				if ( glConfig.numTextureUnits > 1 )
 				{

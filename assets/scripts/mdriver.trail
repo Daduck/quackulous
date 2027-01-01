@@ -3,7 +3,10 @@ models/weapons/mdriver/fireTS
   beam
   {
     shader        gfx/mdriver/trail
-    width         3.0 3.0
+    width         1.5 0.6
+    color         { 0.4 1.0 0.65 } -
+    alpha         0.6 1.0
+    fadeOutTime   80
     textureType   stretch 0.94 0.03
   }
   lifeTime 70

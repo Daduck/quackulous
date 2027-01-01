@@ -687,7 +687,7 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 					if (r_genNormalMaps->integer)
 						flags |= IMGFLAG_GENNORMALMAP;
 
-					if (r_srgb->integer && r_hdr->integer && shader.lightmapIndex != LIGHTMAP_2D && stage->type != ST_SPECULARMAP)
+					if (R_UseSRGB() && shader.lightmapIndex != LIGHTMAP_2D && stage->type != ST_SPECULARMAP)
 						flags |= IMGFLAG_SRGB;
 				}
 
@@ -734,7 +734,7 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 				if (r_genNormalMaps->integer)
 					flags |= IMGFLAG_GENNORMALMAP;
 
-				if (r_srgb->integer && r_hdr->integer && shader.lightmapIndex != LIGHTMAP_2D && stage->type != ST_SPECULARMAP)
+				if (R_UseSRGB() && shader.lightmapIndex != LIGHTMAP_2D && stage->type != ST_SPECULARMAP)
 					flags |= IMGFLAG_SRGB;
 			}
 
@@ -777,7 +777,7 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 					if (!shader.noPicMip)
 						flags |= IMGFLAG_PICMIP;
 
-					if (r_srgb->integer && r_hdr->integer && shader.lightmapIndex != LIGHTMAP_2D)
+					if (R_UseSRGB() && shader.lightmapIndex != LIGHTMAP_2D)
 						flags |= IMGFLAG_SRGB;
 
 					stage->bundle[0].image[num] = R_FindImageFile( token, IMGTYPE_COLORALPHA, flags );
@@ -1601,7 +1601,7 @@ static void ParseSkyParms( char **text ) {
 	int			i;
 	imgFlags_t imgFlags = IMGFLAG_MIPMAP | IMGFLAG_PICMIP;
 
-	if (r_srgb->integer && r_hdr->integer)
+	if (R_UseSRGB())
 		imgFlags |= IMGFLAG_SRGB;
 
 	// outerbox
@@ -2275,7 +2275,8 @@ static void CollapseStagesToLightall(shaderStage_t *diffuse,
 		defs |= LIGHTDEF_USE_LIGHT_VERTEX;
 	}
 
-	if (r_deluxeMapping->integer && tr.worldDeluxeMapping && lightmap)
+	if (r_deluxeMapping->integer && tr.worldDeluxeMapping && lightmap &&
+	    shader.lightmapIndex >= 0 && shader.lightmapIndex < tr.numLightmaps)
 	{
 		//ri.Printf(PRINT_ALL, ", deluxemap");
 		diffuse->bundle[TB_DELUXEMAP] = lightmap->bundle[0];
@@ -2289,7 +2290,8 @@ static void CollapseStagesToLightall(shaderStage_t *diffuse,
 		{
 			//ri.Printf(PRINT_ALL, ", normalmap %s", normal->bundle[0].image[0]->imgName);
 			diffuse->bundle[TB_NORMALMAP] = normal->bundle[0];
-			if (parallax && r_parallaxMapping->integer)
+			if (parallax && r_parallaxMapping->integer && normal->bundle[0].image[0] &&
+			    normal->bundle[0].image[0]->type == IMGTYPE_NORMALHEIGHT)
 				defs |= LIGHTDEF_USE_PARALLAXMAP;
 
 			VectorCopy4(normal->normalScale, diffuse->normalScale);
@@ -2322,7 +2324,8 @@ static void CollapseStagesToLightall(shaderStage_t *diffuse,
 					diffuse->bundle[TB_NORMALMAP].numImageAnimations = 0;
 					diffuse->bundle[TB_NORMALMAP].image[0] = normalImg;
 
-					if (parallax && r_parallaxMapping->integer)
+					// Auto-discovered maps have no explicit normal stage to set parallax.
+					if (normalImg->type == IMGTYPE_NORMALHEIGHT && r_parallaxMapping->integer)
 						defs |= LIGHTDEF_USE_PARALLAXMAP;
 
 					VectorSet4(diffuse->normalScale, r_baseNormalX->value, r_baseNormalY->value, 1.0f, r_baseParallax->value);
@@ -2968,7 +2971,8 @@ static void InitShader( const char *name, int lightmapIndex ) {
 		VectorSet4(stages[i].normalScale, 0.0f, 0.0f, 0.0f, 0.0f);
 		if (r_pbr->integer)
 		{
-			stages[i].specularScale[0] = r_baseGloss->value;
+			// Unmapped PBR materials use neutral AO, roughness and zero metal.
+			VectorSet4(stages[i].specularScale, 1.0f, CLAMP(1.0f - r_baseGloss->value, 0.04f, 1.0f), 0.0f, 1.0f);
 		}
 		else
 		{
@@ -3378,7 +3382,7 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 			if (r_genNormalMaps->integer)
 				flags |= IMGFLAG_GENNORMALMAP;
 
-			if (r_srgb->integer && r_hdr->integer && shader.lightmapIndex != LIGHTMAP_2D)
+			if (R_UseSRGB() && shader.lightmapIndex != LIGHTMAP_2D)
 				flags |= IMGFLAG_SRGB;
 		}
 		else

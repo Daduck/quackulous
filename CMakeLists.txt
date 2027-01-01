@@ -134,32 +134,35 @@ function(quackulous_target_defaults target)
   target_link_options("${target}" PRIVATE /DEBUG:FULL)
 endfunction()
 
-function(quackulous_copy_runtime_assets target)
-  add_custom_command(TARGET "${target}" POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${target}>/${QUACK_BASEGAME}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
-      "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-      "$<TARGET_FILE_DIR:${target}>/${QUACK_BASEGAME}"
+# Client and dedicated builds share the same destination. A single prerequisite
+# avoids concurrent writers under MSBuild and picks up asset-only edits.
+if(QUACK_BUILD_CLIENT OR QUACK_BUILD_SERVER)
+  set(_stage "${QUACK_RUNTIME_ROOT}/$<CONFIG>")
+  set(_copy_assets copy_directory)
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
+    set(_copy_assets copy_directory_if_different)
+  endif()
+  add_custom_target(quackulous-runtime-assets
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_stage}/${QUACK_BASEGAME}"
+    COMMAND "${CMAKE_COMMAND}" -E ${_copy_assets}
+      "${CMAKE_CURRENT_SOURCE_DIR}/assets" "${_stage}/${QUACK_BASEGAME}"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-      "${CMAKE_CURRENT_SOURCE_DIR}/misc/server.cfg"
-      "$<TARGET_FILE_DIR:${target}>/server.cfg"
+      "${CMAKE_CURRENT_SOURCE_DIR}/misc/server.cfg" "${_stage}/server.cfg"
+    COMMENT "Staging shared game assets"
     VERBATIM
   )
   # Copy game data pk3 files if the gamedata/base directory exists.
   # These are not committed to the repo; populate gamedata/base/ from your
   # Tremulous installation once and they will be deployed to every build config.
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/gamedata/base")
-    file(GLOB _gamedata_pk3s "${CMAKE_CURRENT_SOURCE_DIR}/gamedata/base/*.pk3")
-    if(_gamedata_pk3s)
-      add_custom_command(TARGET "${target}" POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy
-          ${_gamedata_pk3s}
-          "$<TARGET_FILE_DIR:${target}>/${QUACK_BASEGAME}"
-        VERBATIM
-      )
-    endif()
+  file(GLOB _gamedata_pk3s CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/gamedata/base/*.pk3")
+  if(_gamedata_pk3s)
+    add_custom_command(TARGET quackulous-runtime-assets POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        ${_gamedata_pk3s} "${_stage}/${QUACK_BASEGAME}"
+      VERBATIM
+    )
   endif()
-endfunction()
+endif()
 
 function(quackulous_copy_runtime_dlls target)
   add_custom_command(TARGET "${target}" POST_BUILD
@@ -230,7 +233,7 @@ if(QUACK_BUILD_CLIENT)
     VS_DEBUGGER_WORKING_DIRECTORY "${QUACK_RUNTIME_ROOT}/$(Configuration)"
     VS_DEBUGGER_COMMAND_ARGUMENTS "+set sv_pure 0"
   )
-  quackulous_copy_runtime_assets(quackulous-client)
+  add_dependencies(quackulous-client quackulous-runtime-assets)
   quackulous_copy_runtime_dlls(quackulous-client)
   # OpenAL is loaded at runtime via LoadLibrary (USE_OPENAL_DLOPEN), so it is
   # invisible to TARGET_RUNTIME_DLLS. Stage OpenAL32.dll and its shared
@@ -274,7 +277,7 @@ if(QUACK_BUILD_SERVER)
     RUNTIME_OUTPUT_DIRECTORY "${QUACK_RUNTIME_ROOT}/$<CONFIG>"
     VS_DEBUGGER_WORKING_DIRECTORY "${QUACK_RUNTIME_ROOT}/$(Configuration)"
   )
-  quackulous_copy_runtime_assets(quackulous-dedicated)
+  add_dependencies(quackulous-dedicated quackulous-runtime-assets)
   quackulous_copy_runtime_dlls(quackulous-dedicated)
 endif()
 
@@ -381,6 +384,7 @@ if(QUACK_BUILD_CLIENT AND BUILD_TESTING)
       -ExecutionPolicy Bypass
       -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/startup-smoke.ps1"
       -RuntimeRoot "$<TARGET_FILE_DIR:quackulous-client>"
+      -TestIQM
   )
   set_tests_properties(client_startup_smoke PROPERTIES
     LABELS "smoke;interactive"
@@ -401,6 +405,32 @@ if(QUACK_BUILD_CLIENT AND BUILD_TESTING)
   )
 
   if(QUACK_BUILD_RENDERER_OPENGL2)
+    add_test(
+      NAME client_startup_opengl2_smoke
+      COMMAND powershell
+        -ExecutionPolicy Bypass
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/startup-smoke.ps1"
+        -RuntimeRoot "$<TARGET_FILE_DIR:quackulous-client>"
+        -Renderer opengl2 -TestIQM
+    )
+    set_tests_properties(client_startup_opengl2_smoke PROPERTIES
+      LABELS "smoke;interactive"
+      TIMEOUT 90
+    )
+
+    add_test(
+      NAME client_lighting_opengl2_smoke
+      COMMAND powershell
+        -ExecutionPolicy Bypass
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/startup-smoke.ps1"
+        -RuntimeRoot "$<TARGET_FILE_DIR:quackulous-client>"
+        -Renderer opengl2 -TestLighting -TestIQM
+    )
+    set_tests_properties(client_lighting_opengl2_smoke PROPERTIES
+      LABELS "smoke;interactive"
+      TIMEOUT 90
+    )
+
     add_test(
       NAME client_renderer_opengl2_bootstrap
       COMMAND powershell

@@ -1623,14 +1623,14 @@ static GLenum RawImage_GetFormat(const byte *data, int numPixels, GLenum picForm
 	GLenum internalFormat = GL_RGB;
 	qboolean forceNoCompression = !!(flags & IMGFLAG_NO_COMPRESSION);
 	qboolean normalmap = (type == IMGTYPE_NORMAL || type == IMGTYPE_NORMALHEIGHT);
-	qboolean srgb = (r_srgb->integer && (flags & IMGFLAG_SRGB) && !normalmap && !lightMap);
+	qboolean srgb = (R_UseSRGB() && (flags & IMGFLAG_SRGB) && !normalmap && !lightMap);
 
 	if (picFormat != GL_RGBA8)
 		return picFormat;
 
 	if(normalmap)
 	{
-		if ((type == IMGTYPE_NORMALHEIGHT) && RawImage_HasAlpha(data, numPixels))
+		if (type == IMGTYPE_NORMALHEIGHT)
 		{
 			if (!forceNoCompression && glRefConfig.textureCompression & TCR_BPTC)
 			{
@@ -1683,10 +1683,7 @@ static GLenum RawImage_GetFormat(const byte *data, int numPixels, GLenum picForm
 	}
 	else if(lightMap)
 	{
-		if(r_greyscale->integer)
-			internalFormat = GL_LUMINANCE;
-		else
-			internalFormat = GL_RGBA;
+		internalFormat = GL_RGBA;
 	}
 	else
 	{
@@ -1698,14 +1695,10 @@ static GLenum RawImage_GetFormat(const byte *data, int numPixels, GLenum picForm
 		// select proper internal format
 		if ( samples == 3 )
 		{
-			if(r_greyscale->integer)
+			if (r_greyscale->integer)
 			{
-				if(r_texturebits->integer == 16)
-					internalFormat = GL_LUMINANCE8;
-				else if(r_texturebits->integer == 32)
-					internalFormat = GL_LUMINANCE16;
-				else
-					internalFormat = GL_LUMINANCE;
+				// Upload32 converts RGB to luma. Core GL has no luminance formats.
+				internalFormat = srgb ? GL_SRGB8_ALPHA8_EXT : GL_RGBA8;
 			}
 			else
 			{
@@ -1741,14 +1734,10 @@ static GLenum RawImage_GetFormat(const byte *data, int numPixels, GLenum picForm
 		}
 		else if ( samples == 4 )
 		{
-			if(r_greyscale->integer)
+			if (r_greyscale->integer)
 			{
-				if(r_texturebits->integer == 16)
-					internalFormat = GL_LUMINANCE8_ALPHA8;
-				else if(r_texturebits->integer == 32)
-					internalFormat = GL_LUMINANCE16_ALPHA16;
-				else
-					internalFormat = GL_LUMINANCE_ALPHA;
+				// Upload32 converts RGB to luma. Core GL has no luminance formats.
+				internalFormat = srgb ? GL_SRGB8_ALPHA8_EXT : GL_RGBA8;
 			}
 			else
 			{
@@ -1873,7 +1862,7 @@ static void RawImage_UploadToRgtc2Texture(GLuint texture, byte *data, int width,
 	ri.Hunk_FreeTempMemory(compressedData);
 }
 
-static int CalculateMipSize(int width, int height, GLenum picFormat)
+int R_CalculateMipSize(int width, int height, GLenum picFormat)
 {
 	int numBlocks = ((width + 3) / 4) * ((height + 3) / 4);
 	int numPixels = width * height;
@@ -1904,6 +1893,9 @@ static int CalculateMipSize(int width, int height, GLenum picFormat)
 		case GL_SRGB8_ALPHA8_EXT:
 			return numPixels * 4;
 
+		case GL_RGBA16F:
+			return numPixels * 8;
+
 		default:
 			ri.Printf(PRINT_ALL, "Unsupported texture format %08x\n", picFormat);
 			return 0;
@@ -1917,7 +1909,7 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 {
 	int dataFormat, dataType;
 	qboolean rgtc = (internalFormat == GL_COMPRESSED_RG_RGTC2);
-	qboolean compressed = (picFormat != GL_RGBA8 && picFormat != GL_SRGB8_ALPHA8_EXT);
+	qboolean compressed = (picFormat != GL_RGBA8 && picFormat != GL_SRGB8_ALPHA8_EXT && picFormat != GL_RGBA16F);
 	qboolean mipmap = !!(flags & IMGFLAG_MIPMAP);
 	qboolean picmip = !!(flags & IMGFLAG_PICMIP);
 	int size, miplevel;
@@ -1935,6 +1927,10 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 		case GL_RGBA16F:
 			dataFormat = GL_RGBA;
 			dataType = GL_HALF_FLOAT;
+			break;
+		case GL_R32F:
+			dataFormat = GL_RED;
+			dataType = GL_FLOAT;
 			break;
 		default:
 			dataFormat = GL_RGBA;
@@ -1963,7 +1959,7 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 	{
 		for (miplevel = r_picmip->integer; miplevel > 0 && numMips > 1; miplevel--, numMips--)
 		{
-			size = CalculateMipSize(width, height, picFormat);
+			size = R_CalculateMipSize(width, height, picFormat);
 			x >>= 1;
 			y >>= 1;
 			width = MAX(1, width >> 1);
@@ -1976,7 +1972,7 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 	do
 	{
 		lastMip = (width == 1 && height == 1) || !mipmap;
-		size = CalculateMipSize(width, height, picFormat);
+		size = R_CalculateMipSize(width, height, picFormat);
 
 		if (compressed)
 		{
@@ -1987,7 +1983,7 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 		}
 		else
 		{
-			if (miplevel != 0 && r_colorMipLevels->integer)
+			if (picFormat != GL_RGBA16F && miplevel != 0 && r_colorMipLevels->integer)
 				R_BlendOverTexture((byte *)data, width * height, mipBlendColors[miplevel]);
 
 			if (rgtc)
@@ -1997,7 +1993,7 @@ static void RawImage_UploadTexture(GLuint texture, byte *data, int x, int y, int
 			else
 				qglTextureImage2D(texture, target, miplevel, internalFormat, width, height, 0, dataFormat, dataType, data);
 
-			if (!lastMip && numMips < 2)
+			if (!lastMip && numMips < 2 && picFormat != GL_RGBA16F)
 			{
 				if (type == IMGTYPE_NORMAL || type == IMGTYPE_NORMALHEIGHT)
 					R_MipMapNormalHeight(data, data, width, height, glRefConfig.swizzleNormalmap);
@@ -2039,7 +2035,7 @@ static void Upload32(byte *data, int x, int y, int width, int height, GLenum pic
 	GLenum internalFormat = image->internalFormat;
 	qboolean subtexture = (x != 0) || (y != 0) || (width != image->width) || (height != image->height);
 	qboolean notScaled = qtrue;
-	qboolean compressed = (picFormat != GL_RGBA8 && picFormat != GL_SRGB8_ALPHA8_EXT);
+	qboolean compressed = (picFormat != GL_RGBA8 && picFormat != GL_SRGB8_ALPHA8_EXT && picFormat != GL_RGBA16F);
 	qboolean mipmap = !!(flags & IMGFLAG_MIPMAP) && (!compressed || numMips > 1);
 	qboolean cubemap = !!(flags & IMGFLAG_CUBEMAP);
 	GLenum uploadTarget = cubemap ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : GL_TEXTURE_2D;
@@ -2055,7 +2051,7 @@ static void Upload32(byte *data, int x, int y, int width, int height, GLenum pic
 	}
 	else if (!subtexture)
 	{
-		if (compressed || cubemap)
+		if (compressed || cubemap || picFormat == GL_RGBA16F)
 		{
 			for (i = 0; i < depth; i++)
 			{
@@ -2063,7 +2059,7 @@ static void Upload32(byte *data, int x, int y, int width, int height, GLenum pic
 				RawImage_UploadTexture(image->texnum, data, 0, 0, width, height, uploadTarget + i, picFormat, numMips, internalFormat, type, flags, qfalse);
 				for (c = numMips; c; c--)
 				{
-					data += CalculateMipSize(w2, h2, picFormat);
+					data += R_CalculateMipSize(w2, h2, picFormat);
 					w2 = MAX(1, w2 >> 1);
 					h2 = MAX(1, h2 >> 1);
 				}
@@ -2145,7 +2141,6 @@ done:
 		case GL_DEPTH_COMPONENT16:
 		case GL_DEPTH_COMPONENT24:
 		case GL_DEPTH_COMPONENT32:
-			qglTextureParameterf(image->texnum, textureTarget, GL_DEPTH_TEXTURE_MODE, GL_LUMINANCE);
 			qglTextureParameterf(image->texnum, textureTarget, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 			qglTextureParameterf(image->texnum, textureTarget, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 			break;
@@ -2188,6 +2183,10 @@ image_t *R_CreateImage2( const char *name, byte *pic, int width, int height, GLe
 	qglGenTextures(1, &image->texnum);
 	tr.numImages++;
 
+	// Retain the distinction after upload so RGB normal maps skip the parallax pass.
+	if (type == IMGTYPE_NORMALHEIGHT && picFormat == GL_RGBA8 && pic &&
+	    !RawImage_HasAlpha(pic, width * height))
+		type = IMGTYPE_NORMAL;
 	image->type = type;
 	image->flags = flags;
 
@@ -2303,7 +2302,17 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 	*numMips = 0;
 
 	orgExt = COM_GetExtension( name );
-	COM_StripExtension( name, baseName, MAX_QPATH );
+	// A dotted stem (e.g. "light.blend") is not a file extension.
+	for ( i = 0; i < numImageLoaders; i++ )
+		if ( !Q_stricmp( orgExt, imageLoaders[ i ].ext ) )
+			break;
+	if ( i < numImageLoaders || !Q_stricmp( orgExt, "dds" ) )
+		COM_StripExtension( name, baseName, MAX_QPATH );
+	else
+	{
+		Q_strncpyz( baseName, name, MAX_QPATH );
+		orgExt = "";
+	}
 
 	// Collect DDS candidate when compressed textures are enabled
 	if ( r_ext_compressed_textures->integer && numCandidates < ARRAY_LEN( candidates ) )
@@ -2361,6 +2370,9 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height, GLenum 
 		}
 		else
 		{
+			// A rejected DDS may already have supplied its mip count.
+			*picFormat = GL_RGBA8;
+			*numMips = 0;
 			imageLoaders[ candidates[ i ].loaderIndex ].ImageLoader( candidates[ i ].path, pic, width, height );
 		}
 
@@ -2438,13 +2450,13 @@ image_t	*R_FindImageFile( const char *name, imgType_t type, imgFlags_t flags )
 		int normalWidth, normalHeight;
 		imgFlags_t normalFlags;
 
-		normalFlags = (flags & ~IMGFLAG_GENNORMALMAP) | IMGFLAG_NOLIGHTSCALE;
+		normalFlags = (flags & ~(IMGFLAG_GENNORMALMAP | IMGFLAG_SRGB)) | IMGFLAG_NOLIGHTSCALE;
 
 		COM_StripExtension(name, normalName, MAX_QPATH);
 		Q_strcat(normalName, MAX_QPATH, "_n");
 
 		// find normalmap in case it's there
-		normalImage = R_FindImageFile(normalName, IMGTYPE_NORMAL, normalFlags);
+		normalImage = R_FindImageFile(normalName, r_parallaxMapping->integer ? IMGTYPE_NORMALHEIGHT : IMGTYPE_NORMAL, normalFlags);
 
 		// if not, generate it
 		if (normalImage == NULL)
@@ -2779,7 +2791,7 @@ void R_CreateBuiltinImages( void ) {
 			tr.screenScratchImage = R_CreateImage("screenScratch", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, rgbFormat);
 
 		if (r_shadowBlur->integer || r_ssao->integer || r_softParticles->integer)
-			tr.hdrDepthImage = R_CreateImage("*hdrDepth", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_INTENSITY32F_ARB);
+			tr.hdrDepthImage = R_CreateImage("*hdrDepth", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_R32F);
 
 		if (r_drawSunRays->integer)
 			tr.sunRaysImage = R_CreateImage("*sunRays", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, rgbFormat);

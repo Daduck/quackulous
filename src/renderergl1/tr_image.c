@@ -968,7 +968,17 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height )
 	*height = 0;
 
 	orgExt = COM_GetExtension( name );
-	COM_StripExtension( name, baseName, MAX_QPATH );
+	// A dotted stem (e.g. "light.blend") is not a file extension.
+	for ( i = 0; i < numImageLoaders; i++ )
+		if ( !Q_stricmp( orgExt, imageLoaders[ i ].ext ) )
+			break;
+	if ( i < numImageLoaders || !Q_stricmp( orgExt, "dds" ) )
+		COM_StripExtension( name, baseName, MAX_QPATH );
+	else
+	{
+		Q_strncpyz( baseName, name, MAX_QPATH );
+		orgExt = "";
+	}
 
 	// Collect all matching image format candidates across searchpaths
 	for ( i = 0; i < numImageLoaders && numCandidates < ARRAY_LEN( candidates ); i++ )

@@ -781,7 +781,9 @@ void RB_StageIteratorSky( void ) {
 	// by the generic shader routine
 	R_BuildCloudData( &tess );
 
-	RB_StageIteratorGeneric();
+	// A skybox without cloud layers has no arrays to lock or draw.
+	if ( tess.numIndexes && tess.numVertexes )
+		RB_StageIteratorGeneric();
 
 	// draw the inner skybox
 

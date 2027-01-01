@@ -215,6 +215,8 @@ static void BloodSpurt( gentity_t *attacker, gentity_t *victim, trace_t *tr )
   tent->s.eventParm = DirToByte( tr->plane.normal );
   tent->s.weapon = attacker->s.weapon;
   tent->s.generic1 = attacker->s.generic1; // weaponMode
+  if( tent->s.weapon == WP_MASS_DRIVER )
+    tent->s.otherEntityNum2 = attacker->s.number + 1; // zero means no trail source
 }
 
 /*
@@ -456,6 +458,7 @@ void massDriverFire( gentity_t *ent )
     tent->s.eventParm = DirToByte( tr.plane.normal );
     tent->s.weapon = ent->s.weapon;
     tent->s.generic1 = ent->s.generic1; //weaponMode
+    tent->s.otherEntityNum2 = ent->s.number + 1;
   }
 
   if( traceEnt->takedamage )

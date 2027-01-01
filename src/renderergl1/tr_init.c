@@ -1243,15 +1243,15 @@ refexport_t *GetRefAPI ( int apiVersion, refimport_t *rimp ) {
 
 	static refexport_t	re;
 
-	ri = *rimp;
-
-	Com_Memset( &re, 0, (int)sizeof( re ) );
-
+	// Older clients can pass a smaller import table. Check before copying it.
 	if ( apiVersion != REF_API_VERSION ) {
-		ri.Printf(PRINT_ALL, "Mismatched REF_API_VERSION: expected %i, got %i\n", 
+		rimp->Printf(PRINT_ALL, "Mismatched REF_API_VERSION: expected %i, got %i\n",
 			REF_API_VERSION, apiVersion );
 		return NULL;
 	}
+
+	ri = *rimp;
+	Com_Memset( &re, 0, (int)sizeof( re ) );
 
 	// the RE_ functions are Renderer Entry points
 

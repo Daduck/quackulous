@@ -21,7 +21,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 
-#include "../renderercommon/tr_common.h"
+#include "tr_local.h"
 
 typedef unsigned int   ui32_t;
 
@@ -84,6 +84,9 @@ typedef struct ddsHeaderDxt10_s
 	ui32_t miscFlags2;
 }
 ddsHeaderDxt10_t;
+
+#define DDS_DIMENSION_TEXTURE2D 3
+#define DDS_MISC_TEXTURECUBE 0x4
 
 // dxgiFormat
 // from http://msdn.microsoft.com/en-us/library/windows/desktop/bb173059%28v=vs.85%29.aspx
@@ -213,6 +216,9 @@ typedef enum DXGI_FORMAT {
                          (((ui32_t)((x)[3])) << 24) )
 
 
+static qboolean R_DDSFormat(const char *filename, const ddsHeader_t *ddsHeader,
+                            const ddsHeaderDxt10_t *ddsHeaderDxt10, GLenum *picFormat);
+
 void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLenum *picFormat, int *numMips )
 {
 	union {
@@ -305,9 +311,17 @@ void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLen
 			*numMips = 1;
 	}
 
-	// FIXME: handle cube map
-	//if ((ddsHeader->caps2 & DDSCAPS2_CUBEMAP) == DDSCAPS2_CUBEMAP)
+	if (R_DDSFormat(filename, ddsHeader, ddsHeaderDxt10, picFormat))
+	{
+		*pic = ri.Malloc(len);
+		Com_Memcpy(*pic, data, len);
+	}
+	ri.FS_FreeFile(buffer.v);
+}
 
+static qboolean R_DDSFormat(const char *filename, const ddsHeader_t *ddsHeader,
+                            const ddsHeaderDxt10_t *ddsHeaderDxt10, GLenum *picFormat)
+{
 	//
 	// Convert DXGI format/FourCC into OpenGL format
 	//
@@ -391,9 +405,7 @@ void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLen
 
 			default:
 				ri.Printf(PRINT_ALL, "DDS File %s has unsupported DXGI format %d.", filename, ddsHeaderDxt10->dxgiFormat);
-				ri.FS_FreeFile(buffer.v);
-				return;
-				break;
+				return qfalse;
 		}
 	}
 	else
@@ -425,8 +437,7 @@ void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLen
 			else
 			{
 				ri.Printf(PRINT_ALL, "DDS File %s has unsupported FourCC.", filename);
-				ri.FS_FreeFile(buffer.v);
-				return;
+				return qfalse;
 			}
 		}
 		else if (ddsHeader->pixelFormatFlags == (DDSPF_RGB | DDSPF_ALPHAPIXELS)
@@ -441,15 +452,115 @@ void R_LoadDDS ( const char *filename, byte **pic, int *width, int *height, GLen
 		else
 		{
 			ri.Printf(PRINT_ALL, "DDS File %s has unsupported RGBA format.", filename);
-			ri.FS_FreeFile(buffer.v);
-			return;
+			return qfalse;
 		}
 	}
 
-	*pic = ri.Malloc(len);
-	Com_Memcpy(*pic, data, len);
+	return qtrue;
+}
 
-	ri.FS_FreeFile(buffer.v);
+// DDS stores all levels of +X first, then -X, +Y, -Y, +Z, -Z, just like
+// Upload32. Validate that exact layout before passing any face to OpenGL.
+static image_t *R_UploadCubemapDDS(const char *filename, byte *data, int length)
+{
+	const ddsHeader_t *header;
+	const ddsHeaderDxt10_t *dx10 = NULL;
+	imgFlags_t flags = IMGFLAG_CLAMPTOEDGE | IMGFLAG_NOLIGHTSCALE | IMGFLAG_CUBEMAP;
+	GLenum format;
+	GLint maxSide;
+	int side, size, levels, fullLevels;
+	image_t *image;
+
+	if (length < 4 + (int)sizeof(*header) || memcmp(data, "DDS ", 4))
+		return NULL;
+	header = (const ddsHeader_t *)(data + 4);
+	data += 4 + sizeof(*header);
+	length -= 4 + (int)sizeof(*header);
+
+	if (header->headerSize != sizeof(*header) || header->always_0x00000020 != 32 ||
+	    (header->flags & _DDSFLAGS_REQUIRED) != _DDSFLAGS_REQUIRED ||
+	    !(header->caps & DDSCAPS_REQUIRED) ||
+	    (header->caps2 & DDSCAPS2_CUBEMAP) != DDSCAPS2_CUBEMAP ||
+	    (header->caps2 & DDSCAPS2_VOLUME) || (header->flags & _DDSFLAGS_VOLUMEDEPTH) ||
+	    header->volumeDepth > 1 || !header->width || header->height != header->width ||
+	    header->width != (ui32_t)r_cubemapSize->integer)
+		return NULL;
+
+	if ((header->pixelFormatFlags & DDSPF_FOURCC) && header->fourCC == EncodeFourCC("DX10"))
+	{
+		if (length < (int)sizeof(*dx10))
+			return NULL;
+		dx10 = (const ddsHeaderDxt10_t *)data;
+		if (dx10->dimensions != DDS_DIMENSION_TEXTURE2D ||
+		    !(dx10->miscFlags & DDS_MISC_TEXTURECUBE) || dx10->arraySize != 1)
+			return NULL;
+		data += sizeof(*dx10);
+		length -= (int)sizeof(*dx10);
+	}
+
+	qglGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &maxSide);
+	// Even BC1 needs at least half a byte per pixel on each of six faces.
+	// Bound the side before using the uploader's signed integer mip sizes.
+	if (header->width > 16384 || header->width > (ui32_t)maxSide)
+		return NULL;
+	side = (int)header->width;
+	for (size = side, fullLevels = 0; size; size >>= 1)
+		fullLevels++;
+	if (header->numMips > (ui32_t)fullLevels ||
+	    (header->numMips > 1 && !(header->flags & _DDSFLAGS_MIPMAPCOUNT)))
+		return NULL;
+	levels = (header->flags & _DDSFLAGS_MIPMAPCOUNT) ? (int)header->numMips : 1;
+	if (levels != fullLevels && levels != 1)
+		return NULL;
+
+	if (dx10 && dx10->dxgiFormat == DXGI_FORMAT_R16G16B16A16_FLOAT)
+	{
+		if (!r_hdr->integer || !glRefConfig.textureFloat || !glRefConfig.halfFloatPixel ||
+		    levels != fullLevels || side * side > length / (6 * 8) ||
+		    ((header->flags & _DDSFLAGS_PITCH) && header->pitchOrFirstMipSize != header->width * 8))
+			return NULL;
+		format = GL_RGBA16F;
+		flags |= IMGFLAG_NO_COMPRESSION;
+	}
+	else if (!r_ext_compressed_textures->integer || !R_DDSFormat(filename, header, dx10, &format))
+		return NULL;
+
+	for (size = side; size; size >>= 1)
+	{
+		int bytes = R_CalculateMipSize(size, size, format);
+		if (bytes <= 0 || bytes > length / 6)
+			return NULL;
+		length -= 6 * bytes;
+		if (levels == 1)
+			break;
+	}
+	if (length != 0)
+		return NULL;
+
+	// The engine's legacy RGBA8 exporter writes only the top level. Let
+	// the uploader generate the remaining levels for that format.
+	if (levels == fullLevels || format == GL_RGBA8 || format == GL_SRGB8_ALPHA8_EXT)
+		flags |= IMGFLAG_MIPMAP;
+	image = R_CreateImage2(filename, data, side, side, format, levels, IMGTYPE_COLORALPHA,
+	                       flags, format == GL_RGBA16F ? GL_RGBA16F : 0);
+	if (image && format == GL_RGBA16F)
+		ri.Printf(PRINT_ALL, "Loaded HDR cubemap %s (%dx%d, %d mips)\n", filename, side, side, levels);
+	return image;
+}
+
+image_t *R_LoadCubemapDDS(const char *filename)
+{
+	void *buffer = NULL;
+	int length = ri.FS_ReadFile(filename, &buffer);
+	image_t *image;
+
+	if (!buffer)
+		return NULL;
+	image = R_UploadCubemapDDS(filename, buffer, length);
+	ri.FS_FreeFile(buffer);
+	if (!image)
+		ri.Printf(PRINT_WARNING, "Rejected cubemap %s, rendering in engine\n", filename);
+	return image;
 }
 
 void R_SaveDDS(const char *filename, byte *pic, int width, int height, int depth)

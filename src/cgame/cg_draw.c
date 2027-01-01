@@ -1643,7 +1643,7 @@ static void CG_DrawTimer( rectDef_t *rect, float text_x, float text_y,
   int     mins, seconds, tens;
   int     msec;
 
-  if( !cg_drawTimer.integer )
+  if( !cg_drawTimer.integer || cg_drawMatchBar.integer )
     return;
 
   msec = cg.time - cgs.levelStartTime;
@@ -2446,7 +2446,45 @@ static void CG_DrawTutorial( rectDef_t *rect, float text_x, float text_y, vec4_t
   if( !text || !text[ 0 ] )
     return;
 
-  CG_FillRect( rect->x - 4.0f, rect->y - 2.0f, rect->w + 8.0f, rect->h + 4.0f, bgColor );
+  // The HUD reserves a much larger area than most hints need. Fit the
+  // backing to the lines that Item_Text_Wrapped_Paint will actually draw.
+  {
+    float em = UI_Text_EmHeight( scale );
+    float width = rect->w - 2.0f * text_x;
+    float height = rect->h - 2.0f * text_y;
+    float w = 0.0f, h = 0.0f, x, y;
+    const char *line = Item_Text_Wrap( text, scale, width );
+    const char *end;
+    char buffer[ 1024 ];
+
+    if( !line || em <= 0.0f )
+      return;
+
+    while( ( end = strchr( line, '\n' ) ) && h + ( h ? 1.4f : 1.0f ) * em <= height )
+    {
+      float lineWidth;
+      if( end - line >= (int)sizeof( buffer ) - 1 )
+        break;
+      Q_strncpyz( buffer, line, (int)( end - line ) + 1 );
+      lineWidth = UI_Text_Width( buffer, scale );
+      w = MAX( w, lineWidth );
+      h += ( h ? 1.4f : 1.0f ) * em;
+      line = end + 1;
+    }
+    x = rect->x + text_x;
+    y = rect->y + text_y;
+    if( textalign == ALIGN_CENTER )
+      x += ( width - w ) * 0.5f;
+    else if( textalign == ALIGN_RIGHT )
+      x += width - w;
+    if( textvalign == VALIGN_CENTER )
+      y += ( height - h ) * 0.5f;
+    else if( textvalign == VALIGN_BOTTOM )
+      y += height - h;
+    if( w > 0.0f )
+      CG_FillRect( x - 5.0f * cgDC.aspectScale, y - 3.0f,
+                   w + 10.0f * cgDC.aspectScale, h + 8.0f, bgColor );
+  }
   Vector4Copy( color, textColor );
   if( textColor[ 3 ] < 0.85f )
     textColor[ 3 ] = 0.85f;
@@ -2528,10 +2566,10 @@ CROSSHAIR
 
 /*
 =================
-CG_DrawCrosshair
+CG_DrawCrosshairImage
 =================
 */
-static void CG_DrawCrosshair( rectDef_t *rect, vec4_t color )
+static void CG_DrawCrosshairImage( rectDef_t *rect, vec4_t color )
 {
   float         w, h;
   qhandle_t     hShader;
@@ -2546,15 +2584,6 @@ static void CG_DrawCrosshair( rectDef_t *rect, vec4_t color )
 
   if( cg_drawCrosshair.integer == CROSSHAIR_RANGEDONLY &&
       !BG_Weapon( weapon )->longRanged )
-    return;
-
-  if( cg.snap->ps.persistant[ PERS_SPECSTATE ] != SPECTATOR_NOT )
-    return;
-
-  if( cg.renderingThirdPerson )
-    return;
-
-  if( cg.snap->ps.pm_type == PM_INTERMISSION )
     return;
 
   wi = &cg_weapons[ weapon ];
@@ -2580,11 +2609,23 @@ static void CG_DrawCrosshair( rectDef_t *rect, vec4_t color )
 
   if( hShader != 0 )
   {
-
     trap_R_SetColor( color );
     CG_DrawPic( x, y, w, h, hShader );
     trap_R_SetColor( NULL );
   }
+}
+
+static void CG_DrawCrosshair( rectDef_t *rect, vec4_t color )
+{
+  float cx = rect->x + rect->w * 0.5f;
+  float cy = rect->y + rect->h * 0.5f;
+
+  if( cg.snap->ps.persistant[ PERS_SPECSTATE ] != SPECTATOR_NOT ||
+      cg.renderingThirdPerson || cg.snap->ps.pm_type == PM_INTERMISSION )
+    return;
+
+  // The reticle preference is independent of hit and damage feedback.
+  CG_DrawCrosshairImage( rect, color );
 
   // Hitmarker confirmation ticks around crosshair center
   if( cg_hitMarker.integer && cg.hitMarkerTime > 0 )
@@ -2594,8 +2635,6 @@ static void CG_DrawCrosshair( rectDef_t *rect, vec4_t color )
     {
       float alpha = 1.0f - (float)elapsed / 220.0f;
       vec4_t hmCol;
-      float cx = rect->x + ( rect->w * 0.5f );
-      float cy = rect->y + ( rect->h * 0.5f );
       float g = 5.0f;
       float l = 5.0f;
       float t = 1.5f;
@@ -2625,8 +2664,6 @@ static void CG_DrawCrosshair( rectDef_t *rect, vec4_t color )
     {
       float alpha = ( 1.0f - (float)elapsed / 600.0f ) * 0.85f;
       vec4_t dCol;
-      float cx = rect->x + ( rect->w * 0.5f );
-      float cy = rect->y + ( rect->h * 0.5f );
       float r = 28.0f;
 
       if( cg.snap->ps.stats[ STAT_TEAM ] == TEAM_ALIENS )
@@ -3476,10 +3513,11 @@ static void CG_DrawWarmup( void )
 
 static void CG_DrawMatchBar( void )
 {
-  char text[ 64 ];
+  char text[ 64 ], clockText[ 24 ] = "";
+  const playerState_t *ps = &cg.snap->ps;
+  int team = ps->stats[ STAT_TEAM ];
   int elapsedSec, mins, secs;
-  float tw, bw = 132.0f * cgDC.aspectScale, bh = 16.0f;
-  float bx = 320.0f - ( bw * 0.5f ), by = 6.0f;
+  float tw, bw, bx, bh = 16.0f, by = 6.0f;
   vec4_t bg = { 0.0f, 0.0f, 0.0f, 0.48f };
   vec4_t border = { 0.5f, 0.65f, 0.75f, 0.35f };
   vec4_t fg = { 0.92f, 0.96f, 1.0f, 0.92f };
@@ -3493,19 +3531,40 @@ static void CG_DrawMatchBar( void )
   mins = elapsedSec / 60;
   secs = elapsedSec % 60;
 
-  Com_sprintf( text, (int)sizeof( text ), "^5H:S%d^7  %02d:%02d  ^1A:S%d",
-               cgs.humanStage + 1, mins, secs, cgs.alienStage + 1 );
+  if( cg_drawTimer.integer )
+    Com_sprintf( clockText, (int)sizeof( clockText ), "  %02d:%02d", mins, secs );
 
+  // Enemy stage configstrings are deliberately hidden from team members.
+  // Queued spectators already have their own spawn count in CG_DrawQueue.
+  if( ps->persistant[ PERS_SPECSTATE ] == SPECTATOR_NOT &&
+      ( team == TEAM_HUMANS || team == TEAM_ALIENS ) )
+  {
+    Com_sprintf( text, (int)sizeof( text ), "%s%d^7%s  Spawns %d  BP %d",
+                 team == TEAM_HUMANS ? "^5H:S" : "^1A:S",
+                 ( team == TEAM_HUMANS ? cgs.humanStage : cgs.alienStage ) + 1,
+                 clockText, ps->persistant[ PERS_SPAWNS ], ps->persistant[ PERS_BP ] );
+  }
+  else if( CG_ConfigString( CS_HUMAN_STAGES )[ 0 ] && CG_ConfigString( CS_ALIEN_STAGES )[ 0 ] )
+    Com_sprintf( text, (int)sizeof( text ), "^5H:S%d^7%s  ^1A:S%d",
+                 cgs.humanStage + 1, clockText, cgs.alienStage + 1 );
+  else if( cg_drawTimer.integer )
+    Com_sprintf( text, (int)sizeof( text ), "%02d:%02d", mins, secs );
+  else
+    return;
+
+  tw = UI_Text_Width( text, 0.22f );
+  bw = tw + 16.0f * cgDC.aspectScale;
+  bx = 320.0f - bw * 0.5f;
   CG_FillRect( bx, by, bw, bh, bg );
   CG_DrawRect( bx, by, bw, bh, 0.75f, border );
-  tw = UI_Text_Width( text, 0.22f );
   UI_Text_Paint( 320.0f - tw * 0.5f, by + 11.5f, 0.22f, fg, text, 0, 0, ITEM_TEXTSTYLE_SHADOWED );
 }
 
 static void CG_DrawKillFeed( void )
 {
-  int i, shown = 0;
-  float y = 14.0f;
+  int i;
+  // Keep the top-center match bar and the stock HUD's right stats column clear.
+  float y = 26.0f;
   const float rowH = 15.0f;
 
   if( !cg_drawKillFeed.integer )
@@ -3513,7 +3572,7 @@ static void CG_DrawKillFeed( void )
 
   for( i = 0; i < MAX_KILL_FEED; i++ )
   {
-    int idx = ( cg.killFeedIndex - 1 - i + MAX_KILL_FEED * 16 ) % MAX_KILL_FEED;
+    int idx = ( cg.killFeedIndex - 1 - i + MAX_KILL_FEED ) % MAX_KILL_FEED;
     killFeedEntry_t *e = &cg.killFeed[ idx ];
     int age;
     float alpha, aW, tW, iconW, totalW, rx;
@@ -3531,7 +3590,7 @@ static void CG_DrawKillFeed( void )
     tW = UI_Text_Width( e->targetName, 0.20f );
     iconW = ( e->icon > 0 ) ? ( 14.0f * cgDC.aspectScale ) : ( 8.0f * cgDC.aspectScale );
     totalW = aW + iconW + tW + 18.0f * cgDC.aspectScale;
-    rx = 632.0f - totalW;
+    rx = 640.0f - 65.0f * cgDC.aspectScale - totalW;
 
     bg[ 0 ] = 0.0f; bg[ 1 ] = 0.0f; bg[ 2 ] = 0.0f; bg[ 3 ] = 0.52f * alpha;
     CG_FillRect( rx, y, totalW, rowH, bg );
@@ -3557,9 +3616,6 @@ static void CG_DrawKillFeed( void )
     UI_Text_Paint( rx + aW + iconW + 12.0f * cgDC.aspectScale, y + 10.5f, 0.20f, tCol, e->targetName, 0, 0, ITEM_TEXTSTYLE_SHADOWED );
 
     y += rowH + 2.0f;
-    shown++;
-    if( shown >= MAX_KILL_FEED )
-      break;
   }
 }
 

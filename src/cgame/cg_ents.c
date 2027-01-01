@@ -160,10 +160,12 @@ void CG_PositionRotatedEntityOnTag( refEntity_t *entity, const refEntity_t *pare
   orientation_t lerped;
   vec3_t        tempAxis[ 3 ];
 
-//AxisClear( entity->axis );
-  // lerp the tag
-  trap_R_LerpTag( &lerped, parentModel, parent->oldframe, parent->frame,
-                  1.0 - parent->backlerp, tagName );
+  // Stock torsos predate the dedicated backpack attachment.
+  if( !trap_R_LerpTag( &lerped, parentModel, parent->oldframe, parent->frame,
+                       1.0f - parent->backlerp, tagName ) &&
+      !strcmp( tagName, "tag_back" ) )
+    trap_R_LerpTag( &lerped, parentModel, parent->oldframe, parent->frame,
+                    1.0f - parent->backlerp, "tag_head" );
 
   // FIXME: allow origin offsets along tag?
   VectorCopy( parent->origin, entity->origin );
@@ -235,8 +237,8 @@ static void CG_EntityEffects( centity_t *cent )
   }
 
 
-  // constant light glow
-  if ( cent->currentState.constantLight )
+  // Zap chains pack entity numbers (including empty slots) into this field.
+  if( cent->currentState.constantLight && cent->currentState.eType != ET_LEV2_ZAP_CHAIN )
   {
     int   cl;
     int   i, r, g, b;
@@ -780,6 +782,18 @@ static void CG_LightFlare( centity_t *cent )
   trap_R_AddRefEntityToScene( &flare );
 }
 
+static void CG_ClearZapTrails( centity_t *cent, int first )
+{
+  int i;
+
+  for( i = first; i < LEVEL2_AREAZAP_MAX_TARGETS; i++ )
+  {
+    if( CG_IsTrailSystemValid( &cent->level2ZapTS[ i ] ) )
+      CG_DestroyTrailSystem( &cent->level2ZapTS[ i ] );
+    cent->level2ZapTS[ i ] = NULL;
+  }
+}
+
 /*
 =========================
 CG_Lev2ZapChain
@@ -797,20 +811,19 @@ static void CG_Lev2ZapChain( centity_t *cent )
 
   count = BG_UnpackEntityNumbers( es, entityNums, LEVEL2_AREAZAP_MAX_TARGETS + 1 );
 
-  for( i = 1; i < count; i++ )
+  // The packed attacker has no trail slot. Targets 1..N use slots 0..N-1.
+  for( i = 0; i + 1 < count; i++ )
   {
-    if( i == 1 )
-    {
-      // First entity is the attacker
-      source = &cg_entities[ entityNums[ 0 ] ];
-    }
-    else
-    {
-      // Subsequent zaps come from the first target
-      source = &cg_entities[ entityNums[ 1 ] ];
-    }
+    // Chained beams originate at the first target.
+    source = &cg_entities[ entityNums[ i == 0 ? 0 : 1 ] ];
+    target = &cg_entities[ entityNums[ i + 1 ] ];
 
-    target = &cg_entities[ entityNums[ i ] ];
+    // The effect entity survives for many frames. Flash once per chain.
+    if( entityNums[ i + 1 ] == cg.snap->ps.clientNum && cent->level2ZapTime < 0 )
+    {
+      cent->level2ZapTime = cg.time;
+      cg.electrocutionTime = cg.time;
+    }
 
     if( !CG_IsTrailSystemValid( &cent->level2ZapTS[ i ] ) )
       cent->level2ZapTS[ i ] = CG_SpawnNewTrailSystem( cgs.media.level2ZapTS );
@@ -823,6 +836,9 @@ static void CG_Lev2ZapChain( centity_t *cent )
       CG_AttachToCent( &cent->level2ZapTS[ i ]->backAttachment );
     }
   }
+
+  // A chained target may disappear before the zap itself expires.
+  CG_ClearZapTrails( cent, i );
 }
 
 /*
@@ -999,6 +1015,10 @@ static void CG_CEntityPVSEnter( centity_t *cent )
     case ET_BUILDABLE:
       cent->lastBuildableHealth = es->generic1;
       break;
+
+    case ET_LEV2_ZAP_CHAIN:
+      cent->level2ZapTime = -1;
+      break;
   }
 
   //clear any particle systems from previous uses of this centity_t
@@ -1025,7 +1045,6 @@ CG_CEntityPVSLeave
 */
 static void CG_CEntityPVSLeave( centity_t *cent )
 {
-  int           i;
   entityState_t *es = &cent->currentState;
 
   if( cg_debugPVS.integer )
@@ -1033,11 +1052,7 @@ static void CG_CEntityPVSLeave( centity_t *cent )
   switch( es->eType )
   {
     case ET_LEV2_ZAP_CHAIN:
-      for( i = 0; i <= LEVEL2_AREAZAP_MAX_TARGETS; i++ )
-      {
-        if( CG_IsTrailSystemValid( &cent->level2ZapTS[ i ] ) )
-          CG_DestroyTrailSystem( &cent->level2ZapTS[ i ] );
-      }
+      CG_ClearZapTrails( cent, 0 );
       break;
   }
 }

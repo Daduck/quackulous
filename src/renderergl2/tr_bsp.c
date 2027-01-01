@@ -40,6 +40,8 @@ void RE_LoadWorldMap( const char *name );
 
 static	world_t		s_worldData;
 static	byte		*fileBase;
+// Only embedded direction maps occupy odd-numbered BSP lightmap slots.
+static	qboolean	s_interleavedLightmaps;
 
 int			c_subdivisions;
 int			c_gridVerts;
@@ -201,23 +203,95 @@ void ColorToRGBA16F(const vec3_t color, unsigned short rgba16f[4])
 }
 
 
+#define	DEFAULT_LIGHTMAP_SIZE	128
+#define MAX_LIGHTMAP_PAGES 2
+#define MAX_MERGED_LIGHTMAPS 1024
+
+// Each sidecar is an 8-bit RGB(A) PNG containing world-space direction
+// vectors in the same encoding and row order as an embedded deluxemap.
+// Check dimensions before the general PNG decoder allocates an output image.
+static byte *R_LoadDeluxePNG(const char *filename)
+{
+	byte *file = NULL, *pixels = NULL;
+	int width, height, size;
+	qboolean valid = qfalse;
+
+	size = ri.FS_ReadFile(filename, (void **)&file);
+	if (size >= 33 && file)
+	{
+		Com_Memcpy(&width, file + 16, 4);
+		Com_Memcpy(&height, file + 20, 4);
+		valid = BigLong(width) == tr.lightmapSize && BigLong(height) == tr.lightmapSize &&
+			file[24] == 8 && (file[25] == 2 || file[25] == 6);
+	}
+	if (file)
+		ri.FS_FreeFile(file);
+	if (!valid)
+		return NULL;
+
+	R_LoadPNG(filename, &pixels, &width, &height);
+	if (pixels && (width != tr.lightmapSize || height != tr.lightmapSize))
+	{
+		ri.Free(pixels);
+		return NULL;
+	}
+	return pixels;
+}
+
+// Validate the full set before enabling deluxe shaders or uploading any pages.
+// Keep only packed RGB in the temporary hunk, not a zone allocation per image.
+static byte *R_LoadDeluxeSidecars(int count)
+{
+	char filename[MAX_QPATH];
+	byte *directions = NULL;
+	int i, j, pixels = tr.lightmapSize * tr.lightmapSize;
+
+	if (!r_deluxeMapping->integer || count < 1 || count > MAX_MERGED_LIGHTMAPS ||
+	    strlen(s_worldData.baseName) + sizeof("maps//dm_0000.png") > sizeof(filename))
+		return NULL;
+
+	for (i = 0; i < count; i++)
+	{
+		byte *rgba, *rgb;
+		Com_sprintf(filename, (int)sizeof(filename), "maps/%s/dm_%04d.png", s_worldData.baseName, i);
+		if (!i && ri.FS_GetFileSearchPathIndex(filename) < 0)
+			return NULL;
+
+		rgba = R_LoadDeluxePNG(filename);
+		if (!rgba)
+		{
+			ri.Printf(PRINT_WARNING, "Ignoring deluxemap sidecars: missing or invalid %s\n", filename);
+			if (directions)
+				ri.Hunk_FreeTempMemory(directions);
+			return NULL;
+		}
+		if (!directions)
+			directions = ri.Hunk_AllocateTempMemory(count * pixels * 3);
+		rgb = directions + i * pixels * 3;
+		for (j = 0; j < pixels; j++)
+			Com_Memcpy(rgb + j * 3, rgba + j * 4, 3);
+		ri.Free(rgba);
+	}
+	return directions;
+}
+
 /*
 ===============
 R_LoadLightmaps
 
 ===============
 */
-#define	DEFAULT_LIGHTMAP_SIZE	128
-#define MAX_LIGHTMAP_PAGES 2
 static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 	byte		*buf, *buf_p;
 	dsurface_t  *surf;
 	int			len;
-	byte		*image;
+	byte		*image, *sidecars = NULL;
+	int			sourceLightmaps;
 	int			i, j, numLightmaps, textureInternalFormat = 0;
 	float maxIntensity = 0;
 	double sumIntensity = 0;
 
+	s_interleavedLightmaps = tr.worldDeluxeMapping = qfalse;
 	len = l->filelen;
 	if ( !len ) {
 		return;
@@ -231,19 +305,15 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 	numLightmaps = len / (tr.lightmapSize * tr.lightmapSize * 3);
 
 	// check for deluxe mapping
-	if (numLightmaps <= 1)
+	if (numLightmaps > 1 && !(numLightmaps & 1))
 	{
-		tr.worldDeluxeMapping = qfalse;
-	}
-	else
-	{
-		tr.worldDeluxeMapping = qtrue;
+		s_interleavedLightmaps = qtrue;
 		for( i = 0, surf = (dsurface_t *)(fileBase + surfs->fileofs);
 			i < surfs->filelen / (int)sizeof(dsurface_t); i++, surf++ ) {
 			int lightmapNum = LittleLong( surf->lightmapNum );
 
 			if ( lightmapNum >= 0 && (lightmapNum & 1) != 0 ) {
-				tr.worldDeluxeMapping = qfalse;
+				s_interleavedLightmaps = qfalse;
 				break;
 			}
 		}
@@ -251,8 +321,13 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 
 	image = ri.Malloc(tr.lightmapSize * tr.lightmapSize * 4 * 2);
 
-	if (tr.worldDeluxeMapping)
+	if (s_interleavedLightmaps)
 		numLightmaps >>= 1;
+	else
+		sidecars = R_LoadDeluxeSidecars(numLightmaps);
+
+	tr.worldDeluxeMapping = s_interleavedLightmaps || sidecars != NULL;
+	sourceLightmaps = numLightmaps;
 
 	if(numLightmaps == 1)
 	{
@@ -260,11 +335,11 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 		//this avoids this, but isn't the correct solution.
 		numLightmaps++;
 	}
-	else if (r_mergeLightmaps->integer && numLightmaps >= 1024 )
+	else if (r_mergeLightmaps->integer && numLightmaps > MAX_MERGED_LIGHTMAPS )
 	{
 		// FIXME: fat light maps don't support more than 1024 light maps
 		ri.Printf(PRINT_WARNING, "WARNING: number of lightmaps > 1024\n");
-		numLightmaps = 1024;
+		numLightmaps = MAX_MERGED_LIGHTMAPS;
 	}
 
 	// use fat lightmaps of an appropriate size
@@ -319,6 +394,9 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 	{
 		int xoff = 0, yoff = 0;
 		int lightmapnum = i;
+		// The single-lightmap workaround duplicates a slot, not the source data.
+		int source = (i < sourceLightmaps) ? i : 0;
+		int bspIndex = s_interleavedLightmaps ? source * 2 : source;
 		// expand the 24 bit on-disk to 32 bit
 
 		if (r_mergeLightmaps->integer)
@@ -339,7 +417,7 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 			// look for hdr lightmaps
 			if (r_hdr->integer)
 			{
-				Com_sprintf( filename, (int)sizeof( filename ), "maps/%s/lm_%04d.hdr", s_worldData.baseName, i * (tr.worldDeluxeMapping ? 2 : 1) );
+				Com_sprintf( filename, (int)sizeof( filename ), "maps/%s/lm_%04d.hdr", s_worldData.baseName, bspIndex );
 				//ri.Printf(PRINT_ALL, "looking for %s\n", filename);
 
 				size = ri.FS_ReadFile(filename, (void **)&hdrLightmap);
@@ -384,10 +462,7 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 			}
 			else
 			{
-				if (tr.worldDeluxeMapping)
-					buf_p = buf + (i * 2) * tr.lightmapSize * tr.lightmapSize * 3;
-				else
-					buf_p = buf + i * tr.lightmapSize * tr.lightmapSize * 3;
+				buf_p = buf + bspIndex * tr.lightmapSize * tr.lightmapSize * 3;
 			}
 
 			for ( j = 0 ; j < tr.lightmapSize * tr.lightmapSize; j++ ) 
@@ -490,7 +565,10 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 
 		if (tr.worldDeluxeMapping)
 		{
-			buf_p = buf + (i * 2 + 1) * tr.lightmapSize * tr.lightmapSize * 3;
+			if (sidecars)
+				buf_p = sidecars + source * tr.lightmapSize * tr.lightmapSize * 3;
+			else
+				buf_p = buf + (bspIndex + 1) * tr.lightmapSize * tr.lightmapSize * 3;
 
 			for ( j = 0 ; j < tr.lightmapSize * tr.lightmapSize; j++ ) {
 				image[j*4+0] = buf_p[j*3+0];
@@ -523,6 +601,11 @@ static	void R_LoadLightmaps( lump_t *l, lump_t *surfs ) {
 		ri.Printf( PRINT_ALL, "Brightest lightmap value: %d\n", ( int ) ( maxIntensity * 255 ) );
 	}
 
+	if (sidecars)
+	{
+		ri.Hunk_FreeTempMemory(sidecars);
+		ri.Printf(PRINT_ALL, "Loaded %d deluxemap sidecars for %s\n", sourceLightmaps, s_worldData.baseName);
+	}
 	ri.Free(image);
 }
 
@@ -532,7 +615,7 @@ static float FatPackU(float input, int lightmapnum)
 	if (lightmapnum < 0)
 		return input;
 
-	if (tr.worldDeluxeMapping)
+	if (s_interleavedLightmaps)
 		lightmapnum >>= 1;
 
 	if(tr.fatLightmapSize > 0)
@@ -554,7 +637,7 @@ static float FatPackV(float input, int lightmapnum)
 	if (lightmapnum < 0)
 		return input;
 
-	if (tr.worldDeluxeMapping)
+	if (s_interleavedLightmaps)
 		lightmapnum >>= 1;
 
 	if(tr.fatLightmapSize > 0)
@@ -577,7 +660,7 @@ static int FatLightmap(int lightmapnum)
 	if (lightmapnum < 0)
 		return lightmapnum;
 
-	if (tr.worldDeluxeMapping)
+	if (s_interleavedLightmaps)
 		lightmapnum >>= 1;
 
 	if (tr.fatLightmapSize > 0)
@@ -2977,6 +3060,19 @@ qboolean R_ParseSpawnVars( char *spawnVarChars, int maxSpawnVarChars, int *numSp
 	return qtrue;
 }
 
+static qboolean R_ProbeNumber(const char *value, const char *end, float *out)
+{
+	char token[64], *tail;
+	unsigned int len;
+	if (JSON_ValueGetType(value, end) != JSONTYPE_VALUE)
+		return qfalse;
+	len = JSON_ValueGetString(value, end, token, sizeof(token));
+	if (!len || len >= sizeof(token))
+		return qfalse;
+	*out = strtof(token, &tail);
+	return tail == token + len && isfinite(*out);
+}
+
 void R_LoadEnvironmentJson(const char *baseName)
 {
 	char filename[MAX_QPATH];
@@ -3020,6 +3116,8 @@ void R_LoadEnvironmentJson(const char *baseName)
 	}
 
 	tr.numCubemaps = JSON_ArrayGetIndex(cubemapArrayJson, bufferEnd, NULL, 0);
+	if (!tr.numCubemaps || tr.numCubemaps > MAX_DRAWIMAGES - tr.numImages)
+		goto invalid;
 	tr.cubemaps = ri.Hunk_Alloc(tr.numCubemaps * (int)sizeof(*tr.cubemaps), h_low);
 	memset(tr.cubemaps, 0, tr.numCubemaps * (int)sizeof(*tr.cubemaps));
 
@@ -3030,22 +3128,35 @@ void R_LoadEnvironmentJson(const char *baseName)
 		int j;
 
 		cubemapJson = JSON_ArrayGetValue(cubemapArrayJson, bufferEnd, i);
+		if (JSON_ValueGetType(cubemapJson, bufferEnd) != JSONTYPE_OBJECT)
+			goto invalid;
 
 		keyValueJson = JSON_ObjectGetNamedValue(cubemapJson, bufferEnd, "Name");
 		if (!JSON_ValueGetString(keyValueJson, bufferEnd, cubemap->name, MAX_QPATH))
 			cubemap->name[0] = '\0';
 
 		keyValueJson = JSON_ObjectGetNamedValue(cubemapJson, bufferEnd, "Position");
-		JSON_ArrayGetIndex(keyValueJson, bufferEnd, indexes, 3);
+		if (JSON_ValueGetType(keyValueJson, bufferEnd) != JSONTYPE_ARRAY ||
+		    JSON_ArrayGetIndex(keyValueJson, bufferEnd, indexes, 3) != 3)
+			goto invalid;
 		for (j = 0; j < 3; j++)
-			cubemap->origin[j] = JSON_ValueGetFloat(indexes[j], bufferEnd);
+			if (!R_ProbeNumber(indexes[j], bufferEnd, &cubemap->origin[j]))
+				goto invalid;
 
 		cubemap->parallaxRadius = 1000.0f;
 		keyValueJson = JSON_ObjectGetNamedValue(cubemapJson, bufferEnd, "Radius");
-		if (keyValueJson)
-			cubemap->parallaxRadius = JSON_ValueGetFloat(keyValueJson, bufferEnd);
+		if (keyValueJson && (!R_ProbeNumber(keyValueJson, bufferEnd, &cubemap->parallaxRadius) ||
+		                     cubemap->parallaxRadius <= 0.0f))
+			goto invalid;
 	}
 
+	ri.FS_FreeFile(buffer.v);
+	return;
+
+invalid:
+	ri.Printf(PRINT_WARNING, "Ignoring invalid cubemap definitions in %s\n", filename);
+	tr.numCubemaps = 0;
+	tr.cubemaps = NULL;
 	ri.FS_FreeFile(buffer.v);
 }
 
@@ -3097,8 +3208,8 @@ void R_LoadCubemapEntities(char *cubemapEntityName)
 
 			if (!Q_stricmp(spawnVars[i][0], "origin"))
 			{
-				sscanf(spawnVars[i][1], "%f %f %f", &origin[0], &origin[1], &origin[2]);
-				originSet = qtrue;
+				originSet = sscanf(spawnVars[i][1], "%f %f %f", &origin[0], &origin[1], &origin[2]) == 3 &&
+				            isfinite(origin[0]) && isfinite(origin[1]) && isfinite(origin[2]);
 			}
 			else if (!Q_stricmp(spawnVars[i][0], "radius"))
 			{
@@ -3106,7 +3217,7 @@ void R_LoadCubemapEntities(char *cubemapEntityName)
 			}
 		}
 
-		if (isCubemap && originSet)
+		if (isCubemap && originSet && parallaxRadius > 0.0f && isfinite(parallaxRadius))
 		{
 			cubemap_t *cubemap = &tr.cubemaps[numCubemaps];
 			Q_strncpyz(cubemap->name, name, MAX_QPATH);
@@ -3115,6 +3226,7 @@ void R_LoadCubemapEntities(char *cubemapEntityName)
 			numCubemaps++;
 		}
 	}
+	tr.numCubemaps = numCubemaps;
 }
 
 void R_AssignCubemapsToWorldSurfaces(void)
@@ -3154,7 +3266,6 @@ void R_AssignCubemapsToWorldSurfaces(void)
 void R_LoadCubemaps(void)
 {
 	int i;
-	imgFlags_t flags = IMGFLAG_CLAMPTOEDGE | IMGFLAG_MIPMAP | IMGFLAG_NOLIGHTSCALE | IMGFLAG_CUBEMAP;
 
 	for (i = 0; i < tr.numCubemaps; i++)
 	{
@@ -3163,7 +3274,9 @@ void R_LoadCubemaps(void)
 
 		Com_sprintf(filename, MAX_QPATH, "cubemaps/%s/%03d.dds", tr.world->baseName, i);
 
-		cubemap->image = R_FindImageFile(filename, IMGTYPE_COLORALPHA, flags);
+		// A 2D image with the same basename cannot supply the other five faces.
+		cubemap->image = R_LoadCubemapDDS(filename);
+		cubemap->linearProbe = cubemap->image && cubemap->image->internalFormat == GL_RGBA16F;
 	}
 }
 
@@ -3260,7 +3373,8 @@ void RE_LoadWorldMap( const char *name ) {
 	tr.autoExposureMinMax[1] = 2.0f;
 
 	// set default tone mapping settings
-	tr.toneMinAvgMaxLevel[0] = -8.0f;
+	// Preserve dark wall detail after hardware linearization. Map overrides still win.
+	tr.toneMinAvgMaxLevel[0] = R_UseSRGB() ? -18.0f : -8.0f;
 	tr.toneMinAvgMaxLevel[1] = -2.0f;
 	tr.toneMinAvgMaxLevel[2] = 0.0f;
 

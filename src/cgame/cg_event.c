@@ -30,10 +30,10 @@ static void CG_AddKillFeedEntry( const char *attackerName, int attackerTeam,
                                  const char *targetName, int targetTeam,
                                  int mod )
 {
-  killFeedEntry_t *entry = &cg.killFeed[ cg.killFeedIndex % MAX_KILL_FEED ];
+  killFeedEntry_t *entry = &cg.killFeed[ cg.killFeedIndex ];
   weapon_t wp = WP_NONE;
 
-  cg.killFeedIndex++;
+  cg.killFeedIndex = ( cg.killFeedIndex + 1 ) % MAX_KILL_FEED;
   Q_strncpyz( entry->attackerName, attackerName ? attackerName : "", (int)sizeof( entry->attackerName ) );
   Q_strncpyz( entry->targetName, targetName ? targetName : "", (int)sizeof( entry->targetName ) );
   entry->attackerTeam = attackerTeam;
@@ -475,31 +475,34 @@ static void CG_Level2Zap( entityState_t *es )
     return;
 
   source = &cg_entities[ es->misc ];
-  for( i = 0; i <= 2; i++ )
+  for( i = 0; i < 3 && i < LEVEL2_AREAZAP_MAX_TARGETS; i++ )
   {
     switch( i )
     {
       case 0:
-        if( es->time <= 0 )
+        if( es->time <= 0 || es->time >= MAX_GENTITIES )
           continue;
 
         target = &cg_entities[ es->time ];
         break;
 
       case 1:
-        if( es->time2 <= 0 )
+        if( es->time2 <= 0 || es->time2 >= MAX_GENTITIES )
           continue;
 
         target = &cg_entities[ es->time2 ];
         break;
 
       case 2:
-        if( es->constantLight <= 0 )
+        if( es->constantLight <= 0 || es->constantLight >= MAX_GENTITIES )
           continue;
 
         target = &cg_entities[ es->constantLight ];
         break;
     }
+
+    if( target == &cg_entities[ cg.snap->ps.clientNum ] )
+      cg.electrocutionTime = cg.time;
 
     if( !CG_IsTrailSystemValid( &source->level2ZapTS[ i ] ) )
       source->level2ZapTS[ i ] = CG_SpawnNewTrailSystem( cgs.media.level2ZapTS );
@@ -812,14 +815,8 @@ void CG_EntityEvent( centity_t *cent, vec3_t position )
       break;
 
     case EV_BUILD_DESTROY:
-      {
-        vec3_t up = { 0.0f, 0.0f, 1.0f };
-        if( es->modelindex > BA_NONE && es->modelindex < BA_NUM_BUILDABLES &&
-            BG_Buildable( es->modelindex )->team == TEAM_ALIENS )
-          CG_AlienBuildableExplosion( position, up );
-        else
-          CG_HumanBuildableExplosion( position, up );
-      }
+      // Creep starts receding after EV_ALIEN_BUILDABLE_EXPLOSION.
+      // The dedicated explosion events already play the effects and sound.
       break;
 
     case EV_RPTUSE_SOUND:
@@ -837,11 +834,15 @@ void CG_EntityEvent( centity_t *cent, vec3_t position )
     // missile impacts
     //
     case EV_MISSILE_HIT:
+      if( es->weapon == WP_MASS_DRIVER )
+        CG_MassDriverTrail( es->otherEntityNum2 - 1, position );
       ByteToDir( es->eventParm, dir );
       CG_MissileHitEntity( es->weapon, es->generic1, position, dir, es->otherEntityNum, es->torsoAnim );
       break;
 
     case EV_MISSILE_MISS:
+      if( es->weapon == WP_MASS_DRIVER )
+        CG_MassDriverTrail( es->otherEntityNum2 - 1, position );
       ByteToDir( es->eventParm, dir );
       CG_MissileHitWall( es->weapon, es->generic1, 0, position, dir, IMPACTSOUND_DEFAULT, es->torsoAnim );
       break;

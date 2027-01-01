@@ -143,6 +143,12 @@ char *Cvar_VariableString( const char *var_name ) {
 }
 
 
+// Inspect an unapplied change without committing it via Cvar_Get.
+const char *Cvar_PendingString( const char *var_name ) {
+	cvar_t *var = Cvar_FindVar( var_name );
+	return var ? var->latchedString : NULL;
+}
+
 /*
 ============
 Cvar_VariableStringBuffer

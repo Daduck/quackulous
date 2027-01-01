@@ -20,6 +20,9 @@ $requiredFiles = @(
   (Join-Path $RuntimeRoot "base\game$Arch.dll"),
   (Join-Path $RuntimeRoot "base\ui$Arch.dll"),
   (Join-Path $RuntimeRoot "base\ui\main.menu"),
+  (Join-Path $RuntimeRoot "base\ui\ingame_options.menu"),
+  (Join-Path $RuntimeRoot "base\fonts\default.ttf"),
+  (Join-Path $RuntimeRoot "base\fonts\OFL.txt"),
   (Join-Path $RuntimeRoot "base\configs\classes\builder.cfg"),
   (Join-Path $RuntimeRoot "server.cfg")
 )
@@ -37,6 +40,7 @@ $missing = @($requiredFiles | Where-Object { -not (Test-Path $_) })
 # Dynamic vcpkg dependencies are staged via TARGET_RUNTIME_DLLS; some DLL names differ between Debug and Release.
 $configDependentDllGroups = @(
   @("SDL2d.dll", "SDL2.dll"),
+  @("freetyped.dll", "freetype.dll"),
   @("libzd.dll", "libz.dll"),
   @("libcurl-d.dll", "libcurl.dll")
 )
@@ -51,8 +55,7 @@ if ($missing.Count -gt 0) {
   Write-Error ("Missing runtime artifacts:`n" + ($missing -join "`n"))
 }
 
-# Verify OpenAL32.dll can actually load from RuntimeRoot (catches missing
-# transitive DLLs such as fmtd.dll / fmt.dll without requiring audio hardware).
+# Load the dependency chains without initializing audio or creating a GL context.
 if (-not ("Quackulous.NativeDllLoader" -as [type])) {
   Add-Type -TypeDefinition @"
 using System;
@@ -71,11 +74,17 @@ namespace Quackulous {
 "@
 }
 
-$openAlDllPath = (Resolve-Path -LiteralPath (Join-Path $RuntimeRoot "OpenAL32.dll")).Path
 $loadFlags = [uint32]0x00001100 # LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
-$handle = [Quackulous.NativeDllLoader]::LoadLibraryExW($openAlDllPath, [IntPtr]::Zero, $loadFlags)
-if ($handle -eq [IntPtr]::Zero) {
-  $win32Error = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
-  throw "Failed to load '$openAlDllPath' (Win32 error $win32Error / 0x$($win32Error.ToString('X8')))."
+$dlls = @("OpenAL32.dll", "renderer_opengl1_${Arch}.dll")
+if ($RequireOpenGL2 -eq "1") {
+  $dlls += "renderer_opengl2_${Arch}.dll"
 }
-$null = [Quackulous.NativeDllLoader]::FreeLibrary($handle)
+foreach ($dll in $dlls) {
+  $path = (Resolve-Path -LiteralPath (Join-Path $RuntimeRoot $dll)).Path
+  $handle = [Quackulous.NativeDllLoader]::LoadLibraryExW($path, [IntPtr]::Zero, $loadFlags)
+  if ($handle -eq [IntPtr]::Zero) {
+    $win32Error = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+    throw "Failed to load '$path' (Win32 error $win32Error / 0x$($win32Error.ToString('X8')))."
+  }
+  $null = [Quackulous.NativeDllLoader]::FreeLibrary($handle)
+}

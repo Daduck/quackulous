@@ -47,6 +47,7 @@ uniform vec4      u_SpecularScale;
 #if defined(USE_LIGHT) && !defined(USE_FAST_LIGHT)
 #if defined(USE_CUBEMAP)
 uniform vec4      u_CubeMapInfo;
+uniform vec2      u_CubeMapParams; // highest mip, linear HDR sidecar
 #endif
 #endif
 
@@ -110,7 +111,7 @@ float RayIntersectDisplaceMap(vec2 dp, vec2 ds, sampler2D normalMap)
 	float prevTexDepth = prevT;
 
 	// search front to back for first point inside object
-	for(int i = 0; i < linearSearchSteps - 1; ++i)
+	for(int i = 0; i < linearSearchSteps; ++i)
 	{
 		depth += size;
 		
@@ -129,8 +130,8 @@ float RayIntersectDisplaceMap(vec2 dp, vec2 ds, sampler2D normalMap)
 	depth = bestDepth;
 
 #if !defined (USE_RELIEFMAP)
-	float div = 1.0 / (1.0 + (prevTexDepth - texDepth) * float(linearSearchSteps));
-	bestDepth -= (depth - size - prevTexDepth) * div;
+	float span = 1.0 + (prevTexDepth - texDepth) * float(linearSearchSteps);
+	bestDepth -= (depth - texDepth) / max(span, EPSILON);
 #else
 	// recurse around first point (depth) for closest match
 	for(int i = 0; i < binarySearchSteps; ++i)
@@ -256,9 +257,9 @@ void main()
 	vec2 texCoords = var_TexCoords.xy;
 
 #if defined(USE_PARALLAXMAP)
-	vec3 offsetDir = viewDir * tangentToWorld;
+	vec3 offsetDir = E * tangentToWorld;
 
-	offsetDir.xy *= -u_NormalScale.a / offsetDir.z;
+	offsetDir.xy *= offsetDir.z > 0.0 ? -u_NormalScale.a / max(offsetDir.z, 0.1) : 0.0;
 
 	texCoords += offsetDir.xy * RayIntersectDisplaceMap(texCoords, offsetDir.xy, u_NormalMap);
 #endif
@@ -270,8 +271,8 @@ void main()
   #if defined(USE_DELUXEMAP)
 	L += (texture2D(u_DeluxeMap, var_TexCoords.zw).xyz - vec3(0.5)) * u_EnableTextures.y;
   #endif
-	float sqrLightDist = dot(L, L);
-	L *= inversesqrt(max(sqrLightDist, EPSILON));
+	float sqrLightDist = max(dot(L, L), EPSILON);
+	L *= inversesqrt(sqrLightDist);
 
   #if defined(USE_LIGHT_VECTOR)
 	attenuation  = CalcLightAttenuation(float(var_LightDir.w > 0.0), var_LightDir.w / sqrLightDist);
@@ -373,9 +374,6 @@ void main()
   #if defined(USE_SSAO)
 	float ssao = texture2D(u_SsaoMap, gl_FragCoord.xy * r_FBufScale).r;
 	ambientColor *= ssao;
-    #if !defined(USE_LIGHT_VECTOR)
-	lightColor *= mix(1.0, ssao, 0.45);
-    #endif
   #endif
 
 	reflectance  = CalcDiffuse(diffuse.rgb, NH, EH, roughness);
@@ -397,7 +395,7 @@ void main()
 	// from http://seblagarde.wordpress.com/2012/09/29/image-based-lighting-approaches-and-parallax-corrected-cubemap/
 	vec3 parallax = u_CubeMapInfo.xyz + u_CubeMapInfo.w * viewDir;
 
-	vec3 cubeLightColor = textureCubeLod(u_CubeMap, R + parallax, 7.0 * roughness).rgb * u_EnableTextures.w;
+	vec3 cubeLightColor = textureCubeLod(u_CubeMap, R + parallax, u_CubeMapParams.x * roughness).rgb * u_EnableTextures.w;
 
 	// normalize cubemap based on lowest mip (~diffuse)
 	// multiplying cubemap values by lighting below depends on either this or the cubemap being normalized at generation
@@ -405,7 +403,8 @@ void main()
 	//cubeLightColor /= dot(cubeLightDiffuse, vec3(0.2125, 0.7154, 0.0721));
 
     #if defined(USE_PBR) && !defined(USE_SRGB)
-	cubeLightColor *= cubeLightColor;
+	if (u_CubeMapParams.y == 0.0)
+		cubeLightColor *= cubeLightColor;
     #endif
 
 	// multiply cubemap values by lighting

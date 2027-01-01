@@ -84,6 +84,10 @@ static void CG_CalculateBeamNodeProperties( trailBeam_t *tb )
   for( j = 0; j < numNodes; j++ )
     totalDistance += nodeDistances[ j ];
 
+  // A newly spawned or stationary beam can have coincident endpoints.
+  if( totalDistance <= 0.0f )
+    totalDistance = 1.0f;
+
   for( j = 0, i = tb->nodes; i; i = i->next, j++ )
   {
     if( tb->class->textureType == TBTT_STRETCH )
@@ -107,7 +111,8 @@ static void CG_CalculateBeamNodeProperties( trailBeam_t *tb )
     VectorMA( tb->class->frontColor, ( position / totalDistance ),
         colorRange, i->color );
 
-    position += nodeDistances[ j ];
+    if( i->next )
+      position += nodeDistances[ j ];
   }
 }
 
@@ -1284,8 +1289,12 @@ trailSystem_t *CG_SpawnNewTrailSystem( qhandle_t psHandle )
 {
   int               i, j;
   trailSystem_t     *ts = NULL;
-  baseTrailSystem_t *bts = &baseTrailSystems[ psHandle - 1 ];
+  baseTrailSystem_t *bts;
 
+  if( psHandle <= 0 || psHandle > MAX_BASETRAIL_SYSTEMS )
+    return NULL;
+
+  bts = &baseTrailSystems[ psHandle - 1 ];
   if( !bts->registered )
   {
     CG_Printf( S_COLOR_RED "ERROR: a trail system has not been registered yet\n" );
@@ -1332,6 +1341,10 @@ Destroy a trail system
 */
 void CG_DestroyTrailSystem( trailSystem_t **ts )
 {
+  // A missing attachment can be reported every frame during fade-out.
+  if( (*ts)->destroyTime > 0 )
+    return;
+
   (*ts)->destroyTime = cg.time;
 
   if( CG_Attached( &(*ts)->frontAttachment ) &&

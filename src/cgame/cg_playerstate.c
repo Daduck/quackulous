@@ -133,6 +133,15 @@ void CG_DamageFeedback( int yawByte, int pitchByte, int damage )
 
 
 
+static void CG_ResetCombatFeedback( void )
+{
+  cg.weaponRecoil = 0.0f;
+  cg.hitMarkerTime = 0;
+  cg.electrocutionTime = 0;
+  cg.damageTime = 0;
+  CG_ResetPainBlend( );
+}
+
 /*
 ================
 CG_Respawn
@@ -151,7 +160,7 @@ void CG_Respawn( void )
   // select the weapon the server says we are using
   cg.weaponSelect = cg.snap->ps.weapon;
 
-  CG_ResetPainBlend( );
+  CG_ResetCombatFeedback( );
 }
 
 /*
@@ -249,6 +258,16 @@ void CG_CheckLocalSounds( playerState_t *ps, playerState_t *ops )
   if( ps->persistant[ PERS_SPECSTATE ] != ops->persistant[ PERS_SPECSTATE ] )
     return;
 
+  // The server updates PERS_HITS for all weapons after damage protection.
+  // Keep a kill from the same snapshot red regardless of event ordering.
+  if( ps->persistant[ PERS_HITS ] > ops->persistant[ PERS_HITS ] &&
+      ps->persistant[ PERS_SPAWN_COUNT ] == ops->persistant[ PERS_SPAWN_COUNT ] &&
+      !( cg.hitMarkerKill && cg.hitMarkerTime == cg.time ) )
+  {
+    cg.hitMarkerTime = cg.time;
+    cg.hitMarkerKill = qfalse;
+  }
+
   // health changes of more than -1 should make pain sounds
   if( ps->stats[ STAT_HEALTH ] < ops->stats[ STAT_HEALTH ] - 1 )
   {
@@ -273,7 +292,7 @@ void CG_TransitionPlayerState( playerState_t *ps, playerState_t *ops )
     // make sure we don't get any unwanted transition effects
     *ops = *ps;
 
-    CG_ResetPainBlend( );
+    CG_ResetCombatFeedback( );
   }
 
   // damage events (player is getting wounded)

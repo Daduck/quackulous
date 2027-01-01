@@ -791,19 +791,19 @@ void GLimp_InitExtraExtensions()
 
 	// OpenGL 2.0+ and Core Profile guarantee NPOT textures.
 	glRefConfig.textureNonPowerOfTwo = qtrue;
-	ri.Printf(PRINT_ALL, "NPOT textures: %s\n", result[glRefConfig.textureNonPowerOfTwo]);
+	ri.Printf(PRINT_ALL, result[glRefConfig.textureNonPowerOfTwo], "NPOT textures");
 
 	// GL_ARB_texture_float
 	glRefConfig.textureFloat = qtrue;
 	if (!r_ext_texture_float->integer)
 		glRefConfig.textureFloat = qfalse;
-	ri.Printf(PRINT_ALL, "Texture Float: %s\n", result[glRefConfig.textureFloat]);
+	ri.Printf(PRINT_ALL, result[glRefConfig.textureFloat], "Texture Float");
 
 	// GL_ARB_half_float_pixel
 	glRefConfig.halfFloatPixel = qtrue;
 	if (!r_arb_half_float_pixel->integer)
 		glRefConfig.halfFloatPixel = qfalse;
-	ri.Printf(PRINT_ALL, "Half Float Pixel: %s\n", result[glRefConfig.halfFloatPixel]);
+	ri.Printf(PRINT_ALL, result[glRefConfig.halfFloatPixel], "Half Float Pixel");
 
 	// GL_EXT_framebuffer_object
 	extension = "GL_EXT_framebuffer_object";

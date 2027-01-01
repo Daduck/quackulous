@@ -202,7 +202,7 @@ itemDef
   visible MENU_TRUE
   decoration
   rect 320 240 0 0
-  forecolor COMMON_HUD_R COMMON_HUD_G COMMON_HUD_B .35
+  forecolor COMMON_HUD_R COMMON_HUD_G COMMON_HUD_B .95
   ownerdraw CG_PLAYER_CROSSHAIR
 }
 

@@ -84,10 +84,12 @@ void CG_TestModel_f( void )
   Q_strncpyz( cg.testModelName, CG_Argv( 1 ), MAX_QPATH );
   cg.testModelEntity.hModel = trap_R_RegisterModel( cg.testModelName );
 
-  Q_strncpyz( cg.testModelBarrelName, CG_Argv( 1 ), MAX_QPATH );
-  cg.testModelBarrelName[ (int)strlen( cg.testModelBarrelName ) - 4 ] = '\0';
-  Q_strcat( cg.testModelBarrelName, MAX_QPATH, "_barrel.md3" );
-  cg.testModelBarrelEntity.hModel = trap_R_RegisterModel( cg.testModelBarrelName );
+  COM_StripExtension( cg.testModelName, cg.testModelBarrelName, MAX_QPATH );
+  if( strlen( cg.testModelBarrelName ) + sizeof( "_barrel.md3" ) <= MAX_QPATH )
+  {
+    Q_strcat( cg.testModelBarrelName, MAX_QPATH, "_barrel.md3" );
+    cg.testModelBarrelEntity.hModel = trap_R_RegisterModel( cg.testModelBarrelName );
+  }
 
   if( trap_Argc( ) == 3 )
   {
@@ -100,6 +102,14 @@ void CG_TestModel_f( void )
   {
     CG_Printf( "Can't register model\n" );
     return;
+  }
+
+  {
+    orientation_t tag;
+    if( trap_R_LerpTag( &tag, cg.testModelEntity.hModel, cg.testModelEntity.oldframe,
+                        cg.testModelEntity.frame, 1.0f - cg.testModelEntity.backlerp, "tag_back" ) )
+      CG_Printf( "testmodel %s tag_back %.2f %.2f %.2f\n", cg.testModelName,
+                 tag.origin[ 0 ], tag.origin[ 1 ], tag.origin[ 2 ] );
   }
 
   VectorMA( cg.refdef.vieworg, 100, cg.refdef.viewaxis[ 0 ], cg.testModelEntity.origin );
@@ -173,7 +183,8 @@ static void CG_AddTestModel( void )
 
   // re-register the model, because the level may have changed
   cg.testModelEntity.hModel = trap_R_RegisterModel( cg.testModelName );
-  cg.testModelBarrelEntity.hModel = trap_R_RegisterModel( cg.testModelBarrelName );
+  if( cg.testModelBarrelEntity.hModel )
+    cg.testModelBarrelEntity.hModel = trap_R_RegisterModel( cg.testModelBarrelName );
 
   if( !cg.testModelEntity.hModel )
   {

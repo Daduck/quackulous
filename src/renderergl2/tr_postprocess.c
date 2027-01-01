@@ -91,13 +91,18 @@ void RB_ToneMap(FBO_t *hdrFbo, ivec4_t hdrBox, FBO_t *ldrFbo, ivec4_t ldrBox, in
 		GL_BindToTMU(tr.fixedLevelsImage, TB_LEVELSMAP);
 
 	{
-		vec4_t bloomParams;
-		image_t *bloomImg = (r_bloom->integer && tr.bloomImage[0]) ? tr.bloomImage[0] : tr.whiteImage;
+		vec4_t bloomParams, viewInfo;
+		qboolean bloom = r_bloom->integer && tr.bloomImage[0] && r_bloomIntensity->value > 0.0f;
+		image_t *bloomImg = bloom ? tr.bloomImage[0] : tr.whiteImage;
 		GL_BindToTMU(bloomImg, TB_BLOOMMAP);
 		VectorSet4(bloomParams, r_bloomThreshold->value, r_bloomThreshold->value * 0.5f,
-			(r_bloom->integer && tr.bloomImage[0]) ? r_bloomIntensity->value : 0.0f, 1.0f);
+			bloom ? r_bloomIntensity->value : 0.0f, 1.0f);
 		GLSL_BindProgram(&tr.tonemapShader);
 		GLSL_SetUniformVec4(&tr.tonemapShader, UNIFORM_BLOOMPARAMS, bloomParams);
+		// The extracted viewport fills every bloom mip even when the scene
+		// occupies only part of the render target (e.g. reduced viewsize).
+		VectorSet4(viewInfo, ldrBox[0], ldrBox[1], 1.0f / MAX(ldrBox[2], 1), 1.0f / MAX(ldrBox[3], 1));
+		GLSL_SetUniformVec4(&tr.tonemapShader, UNIFORM_VIEWINFO, viewInfo);
 	}
 
 	FBO_Blit(hdrFbo, hdrBox, NULL, ldrFbo, ldrBox, &tr.tonemapShader, color, 0);
@@ -155,7 +160,7 @@ void RB_AtmoFog(FBO_t *dstFbo, ivec4_t dstBox)
 	vec2_t texCoords[4];
 	vec4_t viewInfo, fogParams, fogColor;
 	vec3_t viewVector;
-	float zmax, ymax, xmax;
+	float zmax, ymax, xmax, s0, t0, s1, t1;
 	FBO_t *oldFbo = glState.currentFBO;
 
 	if (!dstFbo || !tr.renderDepthImage || !r_atmoFog->integer || r_atmoFogDensity->value <= 0.0f)
@@ -170,11 +175,16 @@ void RB_AtmoFog(FBO_t *dstFbo, ivec4_t dstBox)
 	VectorSet4(quadVerts[2],  1.0f, -1.0f, 0.0f, 1.0f);
 	VectorSet4(quadVerts[3], -1.0f, -1.0f, 0.0f, 1.0f);
 
-	texCoords[0][0] = 0.0f; texCoords[0][1] = 1.0f;
-	texCoords[1][0] = 1.0f; texCoords[1][1] = 1.0f;
-	texCoords[2][0] = 1.0f; texCoords[2][1] = 0.0f;
-	texCoords[3][0] = 0.0f; texCoords[3][1] = 0.0f;
+	s0 = dstBox[0] / (float)tr.renderDepthImage->width;
+	t0 = dstBox[1] / (float)tr.renderDepthImage->height;
+	s1 = (dstBox[0] + dstBox[2]) / (float)tr.renderDepthImage->width;
+	t1 = (dstBox[1] + dstBox[3]) / (float)tr.renderDepthImage->height;
+	VectorSet2(texCoords[0], s0, t1);
+	VectorSet2(texCoords[1], s1, t1);
+	VectorSet2(texCoords[2], s1, t0);
+	VectorSet2(texCoords[3], s0, t0);
 
+	GL_Cull(CT_TWO_SIDED);
 	GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA);
 	GLSL_BindProgram(&tr.atmoFogShader);
 	GL_BindToTMU(tr.renderDepthImage, TB_COLORMAP);

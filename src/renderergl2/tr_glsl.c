@@ -153,6 +153,7 @@ static uniformInfo_t uniformsInfo[] =
 	{ "u_PrimaryLightRadius",  GLSL_FLOAT },
 
 	{ "u_CubeMapInfo", GLSL_VEC4 },
+	{ "u_CubeMapParams", GLSL_VEC2 },
 
 	{ "u_BloomMap",      GLSL_INT },
 	{ "u_SsaoMap",       GLSL_INT },
@@ -1026,7 +1027,7 @@ void GLSL_InitGPUShaders(void)
 		if (r_hdr->integer && !glRefConfig.floatLightmap)
 			Q_strcat(extradefines, 1024, "#define RGBM_LIGHTMAP\n");
 
-		if (r_srgb->integer && r_hdr->integer)
+		if (R_UseSRGB())
 			Q_strcat(extradefines, 1024, "#define USE_SRGB\n");
 
 		if (r_ssao->integer)
@@ -1233,7 +1234,7 @@ void GLSL_InitGPUShaders(void)
 	attribs = ATTR_POSITION | ATTR_TEXCOORD;
 	extradefines[0] = '\0';
 
-	if (r_srgb->integer && r_hdr->integer)
+	if (R_UseSRGB())
 		Q_strcat(extradefines, 1024, "#define USE_SRGB\n");
 
 	if (!GLSL_InitGPUShader(&tr.tonemapShader, "tonemap", attribs, qtrue, extradefines, qtrue, fallbackShader_tonemap_vp, fallbackShader_tonemap_fp))
@@ -1260,7 +1261,7 @@ void GLSL_InitGPUShaders(void)
 		if (!i)
 			Q_strcat(extradefines, 1024, "#define FIRST_PASS\n");
 
-		if (r_srgb->integer && r_hdr->integer)
+		if (R_UseSRGB())
 			Q_strcat(extradefines, 1024, "#define USE_SRGB\n");
 
 		if (!GLSL_InitGPUShader(&tr.calclevels4xShader[i], "calclevels4x", attribs, qtrue, extradefines, qtrue, fallbackShader_calclevels4x_vp, fallbackShader_calclevels4x_fp))
@@ -1314,7 +1315,8 @@ void GLSL_InitGPUShaders(void)
 
 	attribs = ATTR_POSITION | ATTR_TEXCOORD;
 	extradefines[0] = '\0';
-	Q_strcat(extradefines, 1024, va("#define NUM_SAMPLES %d\n", r_ssaoSamples->integer > 0 ? r_ssaoSamples->integer : 16));
+	// ssao_fp.glsl has 16 Poisson offsets.
+	Q_strcat(extradefines, 1024, va("#define NUM_SAMPLES %d\n", r_ssaoSamples->integer > 0 ? MIN(r_ssaoSamples->integer, 16) : 16));
 	Q_strcat(extradefines, 1024, va("#define SSAO_RADIUS %f\n", r_ssaoRadius->value > 0.0f ? r_ssaoRadius->value : 1.0f));
 	if (!GLSL_InitGPUShader(&tr.ssaoShader, "ssao", attribs, qtrue, extradefines, qtrue, fallbackShader_ssao_vp, fallbackShader_ssao_fp))
 	{

@@ -4,6 +4,7 @@ uniform sampler2D u_BloomMap;
 
 uniform vec4      u_Color;
 uniform vec4      u_BloomParams; // z = bloom intensity
+uniform vec4      u_ViewInfo; // destination viewport origin and inverse size
 
 
 uniform vec2      u_AutoExposureMinMax;
@@ -34,7 +35,8 @@ void main()
 	color.rgb *= color.rgb;
 #endif
 
-	color.rgb += texture2D(u_BloomMap, var_TexCoords).rgb * u_BloomParams.z;
+	vec2 bloomTex = (gl_FragCoord.xy - u_ViewInfo.xy) * u_ViewInfo.zw;
+	color.rgb += texture2D(u_BloomMap, bloomTex).rgb * u_BloomParams.z;
 
 	vec3 minAvgMax = texture2D(u_LevelsMap, var_TexCoords).rgb;
 	vec3 logMinAvgMaxLum = clamp(minAvgMax * 20.0 - 10.0, -u_AutoExposureMinMax.y, -u_AutoExposureMinMax.x);

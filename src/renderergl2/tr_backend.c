@@ -1522,16 +1522,12 @@ const void *RB_PostProcess(const void *data)
 	{
 		if (r_atmoFog->integer && r_atmoFogDensity->value > 0.0f && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL))
 		{
-			RB_AtmoFog(srcFbo, srcBox);
-		}
-
-		if (r_hdr->integer && r_bloom->integer && tr.bloomFbo[0])
-		{
-			RB_Bloom(srcFbo, srcBox);
+			RB_AtmoFog(tr.atmoFogFbo, srcBox);
 		}
 
 		if (r_hdr->integer && (r_toneMap->integer || r_forceToneMap->integer))
 		{
+			RB_Bloom(srcFbo, srcBox);
 			autoExposure = r_autoExposure->integer || r_forceAutoExposure->integer;
 			RB_ToneMap(srcFbo, srcBox, NULL, dstBox, autoExposure);
 		}

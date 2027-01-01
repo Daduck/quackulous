@@ -460,7 +460,7 @@ static void ComputeShaderColors( shaderStage_t *pStage, vec4_t baseColor, vec4_t
 		|| ((blend & GLS_SRCBLEND_BITS) == GLS_SRCBLEND_ONE_MINUS_DST_COLOR)
 		|| ((blend & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_SRC_COLOR)
 		|| ((blend & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_ONE_MINUS_SRC_COLOR);
-	qboolean isWorldDraw = !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL);
+	qboolean isWorldDraw = !backEnd.projection2D && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL);
 	float scale = 1.0f;
 
 #if defined(USE_OVERBRIGHT)
@@ -733,6 +733,21 @@ static void ComputeFogColorMask( shaderStage_t *pStage, vec4_t fogColorMask )
 }
 
 
+// Screen-space textures only describe the main camera's completed depth prepass.
+static qboolean RB_HasSceneDepth( void )
+{
+	return r_depthPrepass->integer && tr.hdrDepthFbo && !backEnd.depthFill &&
+		!backEnd.projection2D && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) &&
+		!(backEnd.viewParms.flags & (VPF_SHADOWMAP | VPF_DEPTHSHADOW)) &&
+		glState.currentFBO == tr.renderFbo;
+}
+
+static void RB_BindSSAO( void )
+{
+	if (r_ssao->integer)
+		GL_BindToTMU(RB_HasSceneDepth() && tr.screenSsaoImage ? tr.screenSsaoImage : tr.whiteImage, TB_SSAOMAP);
+}
+
 static void ForwardDlight( void ) {
 	int		l;
 	//vec3_t	origin;
@@ -887,10 +902,7 @@ static void ForwardDlight( void ) {
 		if (r_dlightMode->integer >= 2)
 			GL_BindToTMU(tr.shadowCubemaps[l], TB_SHADOWMAP);
 
-		if (r_ssao->integer && tr.screenSsaoImage && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL))
-			GL_BindToTMU(tr.screenSsaoImage, TB_SSAOMAP);
-		else
-			GL_BindToTMU(tr.whiteImage, TB_SSAOMAP);
+		RB_BindSSAO();
 
 		ComputeTexMods( pStage, TB_DIFFUSEMAP, texMatrix, texOffTurb );
 		GLSL_SetUniformVec4(sp, UNIFORM_DIFFUSETEXMATRIX, texMatrix);
@@ -1409,15 +1421,12 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 						GL_BindToTMU( tr.whiteImage, TB_SPECULARMAP );
 				}
 
-				enableTextures[3] = (r_cubeMapping->integer && !(tr.viewParms.flags & VPF_NOCUBEMAPS) && input->cubemapIndex) ? 1.0f : 0.0f;
+				enableTextures[3] = (r_cubeMapping->integer && !(backEnd.viewParms.flags & VPF_NOCUBEMAPS) && input->cubemapIndex) ? 1.0f : 0.0f;
 			}
 
 			GLSL_SetUniformVec4(sp, UNIFORM_ENABLETEXTURES, enableTextures);
 
-			if (r_ssao->integer && tr.screenSsaoImage && !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) && !renderToCubemap)
-				GL_BindToTMU(tr.screenSsaoImage, TB_SSAOMAP);
-			else
-				GL_BindToTMU(tr.whiteImage, TB_SSAOMAP);
+			RB_BindSSAO();
 		}
 		else if ( pStage->bundle[1].image[0] != 0 )
 		{
@@ -1436,10 +1445,13 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 		{
 			vec4_t viewInfo;
 			uint32_t blendBits = pStage->stateBits & (GLS_SRCBLEND_BITS | GLS_DSTBLEND_BITS);
-			qboolean softCandidate = (tr.hdrDepthImage && !backEnd.depthFill && !renderToCubemap &&
-			                          !(backEnd.refdef.rdflags & RDF_NOWORLDMODEL) &&
-			                          !(pStage->stateBits & GLS_DEPTHMASK_TRUE) &&
-			                          blendBits != 0 && !tess.shader->isSky);
+			// Particle sprites share generic shaders with decals, additive material
+			// layers and the HUD. Only sprites use the scene-depth fade.
+			qboolean softCandidate = (RB_HasSceneDepth() && backEnd.currentEntity &&
+			                          backEnd.currentEntity->e.reType == RT_SPRITE &&
+			                          !(backEnd.currentEntity->e.renderfx & (RF_DEPTHHACK | RF_CROSSHAIR)) &&
+			                          !(pStage->stateBits & (GLS_DEPTHMASK_TRUE | GLS_DEPTHTEST_DISABLE)) &&
+			                          blendBits != 0);
 			if ( softCandidate )
 			{
 				qboolean isAdditive = ((pStage->stateBits & GLS_DSTBLEND_BITS) == GLS_DSTBLEND_ONE);
@@ -1458,9 +1470,10 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 		//
 		// testing cube map
 		//
-		if (!(tr.viewParms.flags & VPF_NOCUBEMAPS) && input->cubemapIndex && r_cubeMapping->integer)
+		if (!(backEnd.viewParms.flags & VPF_NOCUBEMAPS) && input->cubemapIndex && r_cubeMapping->integer)
 		{
 			vec4_t vec;
+			vec2_t params;
 			cubemap_t *cubemap = &tr.cubemaps[input->cubemapIndex - 1];
 
 			GL_BindToTMU( cubemap->image, TB_CUBEMAP);
@@ -1471,6 +1484,8 @@ static void RB_IterateStagesGeneric( shaderCommands_t *input )
 			VectorScale4(vec, 1.0f / cubemap->parallaxRadius, vec);
 
 			GLSL_SetUniformVec4(sp, UNIFORM_CUBEMAPINFO, vec);
+			VectorSet2(params, (float)Q_log2(cubemap->image->width), (float)cubemap->linearProbe);
+			GLSL_SetUniformVec2(sp, UNIFORM_CUBEMAPPARAMS, params);
 		}
 
 		//

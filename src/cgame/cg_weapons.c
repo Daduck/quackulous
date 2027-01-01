@@ -105,11 +105,13 @@ static qboolean CG_ParseWeaponAnimationFile( const char *filename, weaponInfo_t 
   animation_t   *animations;
 
   animations = weapon->animations;
+  weapon->hasAnimations = qfalse;
 
-  // load the file
+  // Stock 1.1 uses torso-driven hand frames without a separate gun sequence.
+  // A present file must still describe every weapon animation.
   len = trap_FS_FOpenFile( filename, &f, FS_READ );
   if( len < 0 )
-    return qfalse;
+    return qtrue;
 
   if( len == 0 || len >= (int)sizeof( text ) - 1 )
   {
@@ -136,6 +138,7 @@ static qboolean CG_ParseWeaponAnimationFile( const char *filename, weaponInfo_t 
     if( !Q_stricmp( token, "noDrift" ) )
     {
       weapon->noDrift = qtrue;
+      i--;
       continue;
     }
 
@@ -180,6 +183,7 @@ static qboolean CG_ParseWeaponAnimationFile( const char *filename, weaponInfo_t 
     return qfalse;
   }
 
+  weapon->hasAnimations = qtrue;
   return qtrue;
 }
 
@@ -1134,7 +1138,10 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
   if( !noGunModel )
   {
     CG_PositionEntityOnTag( &gun, parent, parent->hModel, "tag_weapon" );
-    CG_WeaponAnimation( cent, &gun.oldframe, &gun.frame, &gun.backlerp );
+    if( weapon->hasAnimations )
+      CG_WeaponAnimation( cent, &gun.oldframe, &gun.frame, &gun.backlerp );
+    else
+      cent->pe.weapon.animation = NULL;
 
     trap_R_AddRefEntityToScene( &gun );
 
@@ -2079,6 +2086,33 @@ static qboolean CG_CalcMuzzlePoint( int entityNum, vec3_t muzzle )
 }
 
 
+void CG_MassDriverTrail( int sourceEntityNum, vec3_t end )
+{
+  vec3_t start;
+  trailSystem_t *trail;
+
+  // Old servers leave otherEntityNum2 at zero. Only draw from a known
+  // client in the current snapshot, without transmitting a hidden origin.
+  if( !cgs.media.mdriverTrailTS || sourceEntityNum < 0 || sourceEntityNum >= MAX_CLIENTS ||
+      !CG_CalcMuzzlePoint( sourceEntityNum, start ) )
+    return;
+
+  if( sourceEntityNum == cg.snap->ps.clientNum && !cg.renderingThirdPerson )
+    start[ 2 ] -= 6.0f; // begin below the first-person sight line
+
+  if( DistanceSquared( start, end ) < 1.0f )
+    return;
+
+  trail = CG_SpawnNewTrailSystem( cgs.media.mdriverTrailTS );
+  if( CG_IsTrailSystemValid( &trail ) )
+  {
+    CG_SetAttachmentPoint( &trail->frontAttachment, start );
+    CG_AttachToPoint( &trail->frontAttachment );
+    CG_SetAttachmentPoint( &trail->backAttachment, end );
+    CG_AttachToPoint( &trail->backAttachment );
+  }
+}
+
 /*
 ======================
 CG_Bullet
@@ -2104,14 +2138,7 @@ void CG_Bullet( vec3_t end, int sourceEntityNum, vec3_t normal, qboolean flesh, 
 
   // impact splash and mark
   if( flesh )
-  {
-    if( sourceEntityNum == cg.snap->ps.clientNum && fleshEntityNum != sourceEntityNum )
-    {
-      cg.hitMarkerTime = cg.time;
-      cg.hitMarkerKill = qfalse;
-    }
     CG_Bleed( end, normal, fleshEntityNum );
-  }
   else
     CG_MissileHitWall( WP_MACHINEGUN, WPM_PRIMARY, 0, end, normal, IMPACTSOUND_DEFAULT, 0 );
 }

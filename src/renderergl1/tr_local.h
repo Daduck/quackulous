@@ -618,6 +618,7 @@ typedef struct srfIQModel_s {
 	iqmData_t	*data;
 	int		first_vertex, num_vertexes;
 	int		first_triangle, num_triangles;
+	iqmBatch_t	batch;
 } srfIQModel_t;
 
 

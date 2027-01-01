@@ -23,6 +23,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
 #include "tr_local.h"
+#include "../renderercommon/iqm_batch.h"
 
 #define	LL(x) x=LittleLong(x)
 
@@ -40,8 +41,7 @@ static qboolean IQM_CheckRange( iqmHeader_t *header, int offset,
 	return ( count <= 0 ||
 		 offset < 0 ||
 		 offset > header->filesize ||
-		 offset + count * size < 0 ||
-		 offset + count * size > header->filesize );
+		 (unsigned)count > (header->filesize - offset) / size );
 }
 // "multiply" 3x4 matrices, these are assumed to be the top 3 rows
 // of a 4x4 matrix with the last row = (0 0 0 1)
@@ -57,11 +57,6 @@ static void Matrix34Multiply( float *a, float *b, float *out ) {
 	out[ 8] = a[8] * b[0] + a[9] * b[4] + a[10] * b[ 8];
 	out[ 9] = a[8] * b[1] + a[9] * b[5] + a[10] * b[ 9];
 	out[10] = a[8] * b[2] + a[9] * b[6] + a[10] * b[10];
-	out[11] = a[8] * b[3] + a[9] * b[7] + a[10] * b[11] + a[11];
-}
-static void Matrix34Multiply_OnlySetOrigin( float *a, float *b, float *out ) {
-	out[ 3] = a[0] * b[3] + a[1] * b[7] + a[ 2] * b[11] + a[ 3];
-	out[ 7] = a[4] * b[3] + a[5] * b[7] + a[ 6] * b[11] + a[ 7];
 	out[11] = a[8] * b[3] + a[9] * b[7] + a[10] * b[11] + a[11];
 }
 static void InterpolateMatrix( float *a, float *b, float lerp, float *mat ) {
@@ -150,8 +145,9 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	size_t			size, joint_names;
 	iqmData_t		*iqmData;
 	srfIQModel_t		*surface;
-	char			meshName[MAX_QPATH];
 	byte			blendIndexesType, blendWeightsType;
+	const byte		*indices = NULL, *weights = NULL;
+	unsigned int		channels = 0;
 
 	if( filesize < (int)sizeof(iqmHeader_t) ) {
 		return qfalse;
@@ -199,6 +195,13 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	LL( header->ofs_comment );
 	LL( header->num_extensions );
 	LL( header->ofs_extensions );
+
+	if ( !header->num_vertexes || header->num_vertexes > header->filesize / (3 * sizeof(float)) ||
+	     IQM_CheckRange( header, header->ofs_text, header->num_text, 1 ) ||
+	     ((char *)header)[header->ofs_text + header->num_text - 1] != 0 ||
+	     (header->num_poses && !header->num_frames) ) {
+		return qfalse;
+	}
 
 	// check ioq3 joint limit
 	if ( header->num_joints > IQM_MAX_JOINTS ) {
@@ -281,6 +284,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 				return qfalse;
 			}
 			blendIndexesType = vertexarray->format;
+			indices = (byte *)header + vertexarray->offset;
 			break;
 		case IQM_BLENDWEIGHTS:
 			if( (vertexarray->format != IQM_FLOAT &&
@@ -289,6 +293,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 				return qfalse;
 			}
 			blendWeightsType = vertexarray->format;
+			weights = (byte *)header + vertexarray->offset;
 			break;
 		case IQM_COLOR:
 			if( vertexarray->format != IQM_UBYTE ||
@@ -296,6 +301,18 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 				return qfalse;
 			}
 			break;
+		}
+	}
+
+	// Check weighted joints before narrowing exporter-specific int indices to bytes.
+	if ( header->num_poses && weights ) {
+		if ( !indices )
+			return qfalse;
+		for ( i = 0; i < 4 * header->num_vertexes; i++ ) {
+			unsigned int index = blendIndexesType == IQM_INT ? ((const unsigned int *)indices)[i] : indices[i];
+			float weight = blendWeightsType == IQM_FLOAT ? ((const float *)weights)[i] : weights[i];
+			if ( !(weight >= 0.0f) || (weight > 0 && index >= header->num_joints) )
+				return qfalse;
 		}
 	}
 
@@ -310,9 +327,9 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		LL( triangle->vertex[1] );
 		LL( triangle->vertex[2] );
 		
-		if( triangle->vertex[0] > header->num_vertexes ||
-		    triangle->vertex[1] > header->num_vertexes ||
-		    triangle->vertex[2] > header->num_vertexes ) {
+		if( triangle->vertex[0] >= header->num_vertexes ||
+		    triangle->vertex[1] >= header->num_vertexes ||
+		    triangle->vertex[2] >= header->num_vertexes ) {
 			return qfalse;
 		}
 	}
@@ -331,36 +348,8 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		LL( mesh->first_triangle );
 		LL( mesh->num_triangles );
 
-		if ( mesh->name < header->num_text ) {
-			Q_strncpyz( meshName, (char*)header + header->ofs_text + mesh->name, (int)sizeof(meshName) );
-		} else {
-			meshName[0] = '\0';
-		}
-
-		// check ioq3 limits
-		if ( mesh->num_vertexes >= SHADER_MAX_VERTEXES ) 
-		{
-			ri.Printf(PRINT_WARNING, "R_LoadIQM: %s has more than %i verts on %s (%i).\n",
-				  mod_name, SHADER_MAX_VERTEXES - 1, meshName[0] ? meshName : "a surface",
-				  mesh->num_vertexes );
+		if ( !IQM_ValidMesh( header, mesh ) )
 			return qfalse;
-		}
-		if ( mesh->num_triangles*3 >= SHADER_MAX_INDEXES ) 
-		{
-			ri.Printf(PRINT_WARNING, "R_LoadIQM: %s has more than %i triangles on %s (%i).\n",
-				  mod_name, ( SHADER_MAX_INDEXES / 3 ) - 1, meshName[0] ? meshName : "a surface",
-				  mesh->num_triangles );
-			return qfalse;
-		}
-
-		if( mesh->first_vertex >= header->num_vertexes ||
-		    mesh->first_vertex + mesh->num_vertexes > header->num_vertexes ||
-		    mesh->first_triangle >= header->num_triangles ||
-		    mesh->first_triangle + mesh->num_triangles > header->num_triangles ||
-		    mesh->name >= header->num_text ||
-		    mesh->material >= header->num_text ) {
-			return qfalse;
-		}
 	}
 
 	if( header->num_poses != header->num_joints && header->num_poses != 0 ) {
@@ -394,7 +383,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			LL( joint->scale[2] );
 
 			if( joint->parent < -1 ||
-				joint->parent >= (int)header->num_joints ||
+				joint->parent >= i ||
 				joint->name >= (int)header->num_text ) {
 				return qfalse;
 			}
@@ -413,7 +402,13 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		pose = (iqmPose_t *)((byte *)header + header->ofs_poses);
 		for( i = 0; i < header->num_poses; i++, pose++ ) {
 			LL( pose->parent );
+			if ( pose->parent < -1 || pose->parent >= i )
+				return qfalse;
 			LL( pose->mask );
+			if ( pose->mask & ~0x3ffu )
+				return qfalse;
+			for ( j = 0; j < 10; j++ )
+				channels += (pose->mask >> j) & 1;
 			LL( pose->channeloffset[0] );
 			LL( pose->channeloffset[1] );
 			LL( pose->channeloffset[2] );
@@ -436,6 +431,14 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			LL( pose->channelscale[9] );
 		}
 	}
+
+	// The frame stream is tightly packed according to the pose masks.
+	if ( channels != header->num_framechannels ||
+	     header->num_frames > header->filesize ||
+	     (channels && IQM_CheckRange( header, header->ofs_frames, header->num_frames,
+	                                  channels * (int)sizeof(unsigned short) )) ||
+	     header->ofs_frames > header->filesize )
+		return qfalse;
 
 	if (header->ofs_bounds)
 	{
@@ -463,7 +466,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	size = (int)sizeof(iqmData_t);
 	size += header->num_meshes * (int)sizeof( srfIQModel_t );
 	size += header->num_joints * 12 * (int)sizeof( float ); // joint mats
-	size += header->num_poses * header->num_frames * 12 * (int)sizeof( float ); // pose mats
+	size += (size_t)header->num_poses * header->num_frames * 12 * sizeof( float ); // pose mats
 	if(header->ofs_bounds)
 		size += header->num_frames * 6 * (int)sizeof(float);	// model bounds
 	size += header->num_vertexes * 3 * (int)sizeof(float);	// positions
@@ -482,6 +485,10 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	} else {
 		size += header->num_vertexes * 4 * (int)sizeof(byte);
 	}
+
+	// Keep the expanded pose/vertex block bounded before passing an int to Hunk_Alloc.
+	if ( size > (64u << 20) )
+		return qfalse;
 
 	mod->type = MOD_IQM;
 	iqmData = (iqmData_t *)ri.Hunk_Alloc( (int)size, h_low );
@@ -633,6 +640,9 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		surface->num_triangles = mesh->num_triangles;
 	}
 
+	// Vertex color is optional in IQM. Default to opaque white.
+	Com_Memset( iqmData->colors, 255, 4 * header->num_vertexes );
+
 	// copy vertexarrays and indexes
 	vertexarray = (iqmVertexArray_t *)((byte *)header + header->ofs_vertexarrays);
 	for( i = 0; i < header->num_vertexarrays; i++, vertexarray++ ) {
@@ -706,6 +716,9 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		iqmData->triangles[3*i+1] = triangle->vertex[1];
 		iqmData->triangles[3*i+2] = triangle->vertex[2];
 	}
+
+	for ( i = 0; i < iqmData->num_surfaces; i++ )
+		IQM_BuildBatches( &iqmData->surfaces[i] );
 
 	// copy joint names
 	str = iqmData->names;
@@ -851,7 +864,7 @@ void R_AddIQMSurfaces( trRefEntity_t *ent ) {
 	// don't add third_person objects if not in a portal
 	personalModel = (ent->e.renderfx & RF_THIRD_PERSON) && !tr.viewParms.isPortal;
 
-	if ( ent->e.renderfx & RF_WRAP_FRAMES ) {
+	if ( data->num_frames && (ent->e.renderfx & RF_WRAP_FRAMES) ) {
 		ent->e.frame %= data->num_frames;
 		ent->e.oldframe %= data->num_frames;
 	}
@@ -862,7 +875,9 @@ void R_AddIQMSurfaces( trRefEntity_t *ent ) {
 	// when the surfaces are rendered, they don't need to be
 	// range checked again.
 	//
-	if ( (ent->e.frame >= data->num_frames) 
+	if ( !data->num_frames ) {
+		ent->e.frame = ent->e.oldframe = 0;
+	} else if ( (ent->e.frame >= data->num_frames)
 	     || (ent->e.frame < 0)
 	     || (ent->e.oldframe >= data->num_frames)
 	     || (ent->e.oldframe < 0) ) {
@@ -984,7 +999,7 @@ static void ComputePoseMats( iqmData_t *data, int frame, int oldframe,
 				
 			} else {
 				InterpolateMatrix( mat1 + 12*i, mat2 + 12*i,
-						   backlerp, mat );
+						   backlerp, mat + 12*i );
 			}
 		}
 	}
@@ -1003,22 +1018,12 @@ static void ComputeJointMats( iqmData_t *data, int frame, int oldframe,
 
 		Com_Memcpy(outmat, mat1, (int)sizeof(outmat));
 
-		Matrix34Multiply_OnlySetOrigin( outmat, data->jointMats + 12 * i, mat1 );
+		Matrix34Multiply( outmat, data->jointMats + 12 * i, mat1 );
 	}
 }
 
 
-/*
-=================
-RB_AddIQMSurfaces
-
-Compute vertices for this model surface
-=================
-*/
-void RB_IQMSurfaceAnim( surfaceType_t *surface ) {
-	srfIQModel_t	*surf = (srfIQModel_t *)surface;
-	iqmData_t	*data = surf->data;
-	float		jointMats[IQM_MAX_JOINTS * 12];
+static void RB_DrawIQMBatch( const iqmBatch_t *batch, iqmData_t *data, const float *jointMats ) {
 	int		i;
 
 	vec4_t		*outXYZ;
@@ -1026,33 +1031,23 @@ void RB_IQMSurfaceAnim( surfaceType_t *surface ) {
 	vec2_t		(*outTexCoord)[2];
 	color4ub_t	*outColor;
 
-	int	frame = data->num_frames ? backEnd.currentEntity->e.frame % data->num_frames : 0;
-	int	oldframe = data->num_frames ? backEnd.currentEntity->e.oldframe % data->num_frames : 0;
-	float	backlerp = backEnd.currentEntity->e.backlerp;
-
-	int		*tri;
 	glIndex_t	*ptr;
 	glIndex_t	base;
 
-	RB_CHECKOVERFLOW( surf->num_vertexes, surf->num_triangles * 3 );
+	RB_CHECKOVERFLOW( batch->numVertices, batch->numIndices );
 
 	outXYZ = &tess.xyz[tess.numVertexes];
 	outNormal = &tess.normal[tess.numVertexes];
 	outTexCoord = &tess.texCoords[tess.numVertexes];
 	outColor = &tess.vertexColors[tess.numVertexes];
 
-	// compute interpolated joint matrices
-	if ( data->num_poses > 0 ) {
-		ComputePoseMats( data, frame, oldframe, backlerp, jointMats );
-	}
-
 	// transform vertexes and fill other data
-	for( i = 0; i < surf->num_vertexes;
+	for( i = 0; i < batch->numVertices;
 	     i++, outXYZ++, outNormal++, outTexCoord++, outColor++ ) {
 		int	j, k;
 		float	vtxMat[12];
 		float	nrmMat[9];
-		int	vtx = i + surf->first_vertex;
+		int	vtx = batch->vertices ? batch->vertices[i] : i + batch->firstVertex;
 		float	blendWeights[4];
 		int		numWeights;
 
@@ -1134,18 +1129,26 @@ void RB_IQMSurfaceAnim( surfaceType_t *surface ) {
 		(*outColor)[3] = data->colors[4*vtx+3];
 	}
 
-	tri = data->triangles + 3 * surf->first_triangle;
 	ptr = &tess.indexes[tess.numIndexes];
 	base = tess.numVertexes;
+	for ( i = 0; i < batch->numIndices; i++ )
+		*ptr++ = base + (batch->indices[i] - batch->firstVertex);
 
-	for( i = 0; i < surf->num_triangles; i++ ) {
-		*ptr++ = base + (*tri++ - surf->first_vertex);
-		*ptr++ = base + (*tri++ - surf->first_vertex);
-		*ptr++ = base + (*tri++ - surf->first_vertex);
-	}
+	tess.numIndexes += batch->numIndices;
+	tess.numVertexes += batch->numVertices;
+}
 
-	tess.numIndexes += 3 * surf->num_triangles;
-	tess.numVertexes += surf->num_vertexes;
+void RB_IQMSurfaceAnim( surfaceType_t *surface ) {
+	srfIQModel_t *surf = (srfIQModel_t *)surface;
+	const refEntity_t *ent = &backEnd.currentEntity->e;
+	const iqmBatch_t *batch;
+	float jointMats[IQM_MAX_JOINTS * 12];
+
+	if ( surf->data->num_poses )
+		ComputePoseMats( surf->data, ent->frame, ent->oldframe, ent->backlerp, jointMats );
+
+	for ( batch = &surf->batch; batch; batch = batch->next )
+		RB_DrawIQMBatch( batch, surf->data, jointMats );
 }
 
 int R_IQMLerpTag( orientation_t *tag, iqmData_t *data,
@@ -1167,6 +1170,10 @@ int R_IQMLerpTag( orientation_t *tag, iqmData_t *data,
 		return qfalse;
 	}
 
+	if ( startFrame < 0 || startFrame >= data->num_frames )
+		startFrame = 0;
+	if ( endFrame < 0 || endFrame >= data->num_frames )
+		endFrame = 0;
 	ComputeJointMats( data, startFrame, endFrame, frac, jointMats );
 
 	tag->axis[0][0] = jointMats[12 * joint + 0];

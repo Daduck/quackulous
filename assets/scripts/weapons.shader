@@ -20,16 +20,6 @@ gfx/mdriver/green_particle
   }
 }
 
-gfx/mdriver/trail
-{
-  nomipmaps
-  cull disable
-  {
-    map gfx/mdriver/trail.tga
-    blendFunc blend
-  }
-}
-
 gfx/psaw/blue_particle
 {  
   cull disable

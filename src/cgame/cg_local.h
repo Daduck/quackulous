@@ -827,6 +827,7 @@ typedef struct weaponInfo_s
   qhandle_t         flashModel3rdPerson;
 
   animation_t       animations[ MAX_WEAPON_ANIMATIONS ];
+  qboolean          hasAnimations;
   qboolean          noDrift;
 
   vec3_t            weaponMidpoint;   // so it will rotate centered instead of by tag
@@ -1751,6 +1752,7 @@ void        CG_MissileHitWall( weapon_t weapon, weaponMode_t weaponMode, int cli
 void        CG_MissileHitEntity( weapon_t weaponNum, weaponMode_t weaponMode,
                                  vec3_t origin, vec3_t dir, int entityNum, int charge );
 void        CG_Bullet( vec3_t origin, int sourceEntityNum, vec3_t normal, qboolean flesh, int fleshEntityNum );
+void        CG_MassDriverTrail( int sourceEntityNum, vec3_t end );
 void        CG_ShotgunFire( entityState_t *es );
 
 void        CG_AddViewWeapon (playerState_t *ps);

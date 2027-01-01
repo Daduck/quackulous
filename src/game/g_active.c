@@ -1717,6 +1717,12 @@ void ClientThink_real( gentity_t *ent )
     }
   }
 
+  // Keep the existing spawn queue stat current while playing, too.
+  if( client->ps.stats[ STAT_TEAM ] == TEAM_ALIENS )
+    client->ps.persistant[ PERS_SPAWNS ] = level.numAlienSpawns;
+  else if( client->ps.stats[ STAT_TEAM ] == TEAM_HUMANS )
+    client->ps.persistant[ PERS_SPAWNS ] = level.numHumanSpawns;
+
   client->ps.persistant[ PERS_BP ] = G_GetBuildPoints( client->ps.origin,
     client->ps.stats[ STAT_TEAM ] );
   client->ps.persistant[ PERS_MARKEDBP ] = G_GetMarkedBuildPoints( client->ps.origin,

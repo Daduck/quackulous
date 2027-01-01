@@ -3,6 +3,8 @@ param(
   [string]$RuntimeRoot,
   [ValidateSet("default", "opengl2")]
   [string]$Renderer = "default",
+  [switch]$TestIQM,
+  [switch]$TestLighting,
   [string]$Map = "tremor",
   [int]$StartupTimeoutSeconds = 45,
   [int]$ShutdownTimeoutSeconds = 15
@@ -14,9 +16,16 @@ Set-StrictMode -Version Latest
 $runtimeRootPath = (Resolve-Path -LiteralPath $RuntimeRoot).Path
 $launchWorkingDirectory = (Resolve-Path -LiteralPath (Join-Path $runtimeRootPath "..\\..")).Path
 $clientExe = Join-Path $runtimeRootPath "tremulous.x86_64.exe"
-$logPath = Join-Path $runtimeRootPath "base\\qconsole.log"
-$pidFilePath = Join-Path $runtimeRootPath "tremulous.pid"
-$basePath = Join-Path $runtimeRootPath "base"
+$homeRoot = Join-Path $runtimeRootPath "testhome\startup-$Renderer"
+if ($TestLighting) {
+  if ($Renderer -ne "opengl2" -or $Map -ne "tremor") {
+    throw "Lighting fixtures require OpenGL2 and the stock Tremor BSP."
+  }
+  $homeRoot = Join-Path $runtimeRootPath "testhome\lighting-opengl2"
+}
+$basePath = Join-Path $homeRoot "base"
+$logPath = Join-Path $basePath "qconsole.log"
+$pidFilePath = Join-Path $homeRoot "tremulous.pid"
 
 $rendererCvar = if ($Renderer -eq "opengl2") { "opengl2" } else { "opengl1" }
 
@@ -36,7 +45,7 @@ if (Test-Path -LiteralPath $pidFilePath) {
 
 $clientArgs = @(
   "+set", "fs_basepath", $runtimeRootPath,
-  "+set", "fs_homepath", $runtimeRootPath,
+  "+set", "fs_homepath", $homeRoot,
   "+set", "cl_renderer", $rendererCvar,
   "+set", "logfile", "2",
   "+set", "com_abnormalExit", "0",
@@ -46,11 +55,30 @@ $clientArgs = @(
   "+set", "vm_ui", "0",
   "+set", "vm_cgame", "0",
   "+set", "vm_game", "0",
-  "+set", "r_fullscreen", "0",
-  "+map", $Map
+  "+set", "r_ignoreGLErrors", "0",
+  "+set", "r_fullscreen", "0"
 )
 
-$process = Start-Process -FilePath $clientExe -ArgumentList $clientArgs -WorkingDirectory $launchWorkingDirectory -PassThru
+if ($TestLighting) {
+  . "$PSScriptRoot\write-lighting-fixture.ps1"
+  Write-LightingFixture -BasePath $basePath
+  $clientArgs += @(
+    "+set", "r_deluxeMapping", "1", "+set", "r_mergeLightmaps", "0",
+    "+set", "r_hdr", "1", "+set", "r_ext_compressed_textures", "0",
+    "+set", "r_cubeMapping", "1", "+set", "r_cubemapSize", "16",
+    "+set", "r_depthPrepass", "0"
+  )
+}
+if ($TestIQM) {
+  . "$PSScriptRoot\write-iqm-fixture.ps1"
+  Write-IqmFixture -Path (Join-Path $basePath "grid.iqm")
+  @("wait 5", "testmodel grid.iqm 0.5", "wait 10", "echo iqm-smoke-finished") |
+    Set-Content -LiteralPath (Join-Path $basePath "iqm-smoke.cfg") -Encoding ASCII
+  $clientArgs += @("+set", "activeAction", '"exec iqm-smoke.cfg"')
+}
+$clientArgs += @("+map", $Map)
+
+$process = Start-Process -FilePath $clientExe -ArgumentList $clientArgs -WorkingDirectory $launchWorkingDirectory -WindowStyle Hidden -PassThru
 
 $startupDeadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
 $logText = ""
@@ -64,7 +92,10 @@ try {
 
     if (Test-Path -LiteralPath $logPath) {
       $logText = Get-Content -LiteralPath $logPath -Raw
-      if ($logText -match "entered the game") {
+      if ($logText -match 'fatal crashed:|Sys_Error:|recursive error after:') {
+        throw "Startup smoke failed during initialization. See '$logPath'."
+      }
+      if ($logText -match "entered the game" -and (!$TestIQM -or $logText -match "iqm-smoke-finished")) {
         $enteredGame = $true
         break
       }
@@ -116,10 +147,24 @@ $requiredPatterns = @(
   "Loading DLL file: .*uix86_64\.dll",
   "Loading DLL file: .*gamex86_64\.dll",
   "Loading DLL file: .*cgamex86_64\.dll",
+  "UI menu file 'ui/ingame\.txt' loaded",
   "Server: $([Regex]::Escape($Map))",
   "map-$([Regex]::Escape($Map))-1\.1\.0\.pk3",
   "entered the game"
 )
+if ($TestIQM) {
+  $requiredPatterns += @('testmodel grid\.iqm tag_back 3\.00 4\.00 10\.00', 'iqm-smoke-finished')
+}
+if ($Renderer -eq "opengl2") {
+  $requiredPatterns += 'loaded [1-9]\d* GLSL shaders'
+}
+if ($TestLighting) {
+  $requiredPatterns += @(
+    'Loaded 26 deluxemap sidecars for tremor',
+    'Loaded HDR cubemap cubemaps/tremor/000\.dds \(16x16, 5 mips\)',
+    'Rejected cubemap cubemaps/tremor/001\.dds, rendering in engine'
+  )
+}
 
 foreach ($pattern in $requiredPatterns) {
   if ($logText -notmatch $pattern) {
@@ -133,7 +178,14 @@ $forbiddenPatterns = @(
   "Loading vm file vm/game\.qvm",
   "Client fatal crashed:",
   "Server fatal crashed:",
-  "Server crashed:"
+  "Server crashed:",
+  "ERROR: ui/.*\.menu",
+  "ERROR: failed to parse models/weapons/.*\.cfg",
+  "glGetError\(\) = 0x",
+  "Mismatched REF_API_VERSION",
+  "RB_CheckOverflow:",
+  "Sys_Error:",
+  "recursive error after:"
 )
 
 foreach ($pattern in $forbiddenPatterns) {

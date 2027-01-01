@@ -884,32 +884,28 @@ const void *RB_TakeVideoFrameCmd( const void *data )
 
 //============================================================================
 
+// Hardware sRGB decoding requires the matching display transfer at the end
+// of the HDR pass. Select shaders and texture formats with the same predicate.
+qboolean R_UseSRGB( void )
+{
+	return r_srgb->integer && r_hdr->integer && glRefConfig.framebufferObject &&
+	       r_postProcess->integer && r_toneMap->integer;
+}
+
 /*
 ** GL_SetDefaultState
 */
 void GL_SetDefaultState( void )
 {
-	ri.Printf(PRINT_ALL, "DEBUG: qglClearDepth\n");
 	qglClearDepth( 1.0f );
 
-	ri.Printf(PRINT_ALL, "DEBUG: qglCullFace\n");
 	qglCullFace(GL_FRONT);
 
-	ri.Printf(PRINT_ALL, "DEBUG: qglColor4f\n");
-	qglColor4f (1,1,1,1);
-
-	ri.Printf(PRINT_ALL, "DEBUG: GL_BindNullTextures\n");
 	GL_BindNullTextures();
-	ri.Printf(PRINT_ALL, "DEBUG: GL_BindNullFramebuffers\n");
 	GL_BindNullFramebuffers();
 
-	ri.Printf(PRINT_ALL, "DEBUG: qglEnable\n");
-	qglEnable(GL_TEXTURE_2D);
-	ri.Printf(PRINT_ALL, "DEBUG: GL_TextureMode\n");
 	GL_TextureMode( r_textureMode->string );
 
-	//qglShadeModel( GL_SMOOTH );
-	ri.Printf(PRINT_ALL, "DEBUG: qglDepthFunc\n");
 	qglDepthFunc( GL_LEQUAL );
 
 	//
@@ -920,14 +916,11 @@ void GL_SetDefaultState( void )
 	glState.faceCulling = CT_TWO_SIDED;
 	glState.faceCullFront = qtrue;
 
-	ri.Printf(PRINT_ALL, "DEBUG: GL_BindNullProgram\n");
 	GL_BindNullProgram();
 
-	ri.Printf(PRINT_ALL, "DEBUG: qglBindVertexArray\n");
 	if (glRefConfig.vertexArrayObject)
 		qglBindVertexArray(0);
 
-	ri.Printf(PRINT_ALL, "DEBUG: qglBindBuffer\n");
 	qglBindBuffer(GL_ARRAY_BUFFER, 0);
 	qglBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	glState.currentVao = NULL;
@@ -1159,9 +1152,9 @@ void R_Register( void )
 
 	r_hdr = ri.Cvar_Get( "r_hdr", "1", CVAR_ARCHIVE | CVAR_LATCH );
 	r_floatLightmap = ri.Cvar_Get( "r_floatLightmap", "0", CVAR_ARCHIVE | CVAR_LATCH );
-	r_postProcess = ri.Cvar_Get( "r_postProcess", "1", CVAR_ARCHIVE );
+	r_postProcess = ri.Cvar_Get( "r_postProcess", "1", CVAR_ARCHIVE | CVAR_LATCH );
 
-	r_toneMap = ri.Cvar_Get( "r_toneMap", "1", CVAR_ARCHIVE );
+	r_toneMap = ri.Cvar_Get( "r_toneMap", "1", CVAR_ARCHIVE | CVAR_LATCH );
 	r_forceToneMap = ri.Cvar_Get( "r_forceToneMap", "0", CVAR_CHEAT );
 	r_forceToneMapMin = ri.Cvar_Get( "r_forceToneMapMin", "-8.0", CVAR_CHEAT );
 	r_forceToneMapAvg = ri.Cvar_Get( "r_forceToneMapAvg", "-2.0", CVAR_CHEAT );
@@ -1531,15 +1524,15 @@ refexport_t *GetRefAPI ( int apiVersion, refimport_t *rimp ) {
 
 	static refexport_t	re;
 
-	ri = *rimp;
-
-	Com_Memset( &re, 0, (int)sizeof( re ) );
-
+	// Older clients can pass a smaller import table. Check before copying it.
 	if ( apiVersion != REF_API_VERSION ) {
-		ri.Printf(PRINT_ALL, "Mismatched REF_API_VERSION: expected %i, got %i\n", 
+		rimp->Printf(PRINT_ALL, "Mismatched REF_API_VERSION: expected %i, got %i\n",
 			REF_API_VERSION, apiVersion );
 		return NULL;
 	}
+
+	ri = *rimp;
+	Com_Memset( &re, 0, (int)sizeof( re ) );
 
 	// the RE_ functions are Renderer Entry points
 

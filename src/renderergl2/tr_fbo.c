@@ -306,6 +306,11 @@ void FBO_Init(void)
 	// this fixes the corrupt screen bug with r_hdr 1 on older hardware
 	if (tr.renderFbo)
 	{
+		// Blend fog into the resolved scene without attaching the depth texture we sample.
+		tr.atmoFogFbo = FBO_Create("_atmoFog", tr.renderImage->width, tr.renderImage->height);
+		FBO_AttachImage(tr.atmoFogFbo, tr.renderImage, GL_COLOR_ATTACHMENT0_EXT, 0);
+		R_CheckFBO(tr.atmoFogFbo);
+
 		GL_BindFramebuffer(GL_FRAMEBUFFER_EXT, tr.renderFbo->frameBuffer);
 		qglClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
 	}

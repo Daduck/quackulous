@@ -63,6 +63,7 @@ typedef struct cubemap_s {
 	char name[MAX_QPATH];
 	vec3_t origin;
 	float parallaxRadius;
+	qboolean linearProbe;
 	image_t *image;
 } cubemap_t;
 
@@ -702,6 +703,7 @@ typedef enum
 	UNIFORM_PRIMARYLIGHTRADIUS,
 
 	UNIFORM_CUBEMAPINFO,
+	UNIFORM_CUBEMAPPARAMS,
 
 	UNIFORM_BLOOMMAP,
 	UNIFORM_SSAOMAP,
@@ -1135,6 +1137,7 @@ typedef struct srfIQModel_s {
 	iqmData_t	*data;
 	int		first_vertex, num_vertexes;
 	int		first_triangle, num_triangles;
+	iqmBatch_t	batch;
 } srfIQModel_t;
 
 typedef struct srfVaoMdvMesh_s
@@ -1671,6 +1674,7 @@ typedef struct {
 
 	FBO_t					*renderFbo;
 	FBO_t					*msaaResolveFbo;
+	FBO_t					*atmoFogFbo;
 	FBO_t					*sunRaysFbo;
 	FBO_t					*depthFbo;
 	FBO_t					*pshadowFbos[MAX_DRAWN_PSHADOWS];
@@ -1925,6 +1929,7 @@ extern  cvar_t  *r_ssao;
 extern  cvar_t  *r_ssaoSamples;
 extern  cvar_t  *r_ssaoRadius;
 extern  cvar_t  *r_srgb;
+qboolean R_UseSRGB( void );
 extern  cvar_t  *r_bloom;
 extern  cvar_t  *r_bloomThreshold;
 extern  cvar_t  *r_bloomIntensity;
@@ -2113,6 +2118,10 @@ void	R_ScreenShot_f( void );
 void	R_InitFogTable( void );
 float	R_FogFactor( float s, float t );
 void	R_InitImages( void );
+int R_CalculateMipSize(int width, int height, GLenum picFormat);
+image_t *R_CreateImage2(const char *name, byte *pic, int width, int height, GLenum picFormat,
+                        int numMips, imgType_t type, imgFlags_t flags, int internalFormat);
+image_t *R_LoadCubemapDDS(const char *filename);
 void	R_DeleteTextures( void );
 int		R_SumOfUsedImages( void );
 void	R_InitSkins( void );
@@ -2428,6 +2437,7 @@ void R_MDRAddAnimSurfaces( trRefEntity_t *ent );
 void RB_MDRSurfaceAnim( mdrSurface_t *surface );
 qboolean R_LoadIQM (model_t *mod, void *buffer, int filesize, const char *name );
 void R_AddIQMSurfaces( trRefEntity_t *ent );
+void RB_CheckVao(vao_t *vao);
 void RB_IQMSurfaceAnim( surfaceType_t *surface );
 int R_IQMLerpTag( orientation_t *tag, iqmData_t *data,
                   int startFrame, int endFrame,

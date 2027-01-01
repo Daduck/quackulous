@@ -697,6 +697,20 @@ static int FloatAsInt( float f ) {
 	return fi.i;
 }
 
+// Graphics menus need to preview pending choices while the renderer keeps
+// its current framebuffer and shader configuration until vid_restart.
+static qboolean CL_UIVideoSetting( const char *name ) {
+	return !Q_stricmpn( name, "r_", 2 ) || !Q_stricmp( name, "cl_renderer" );
+}
+
+static qboolean CL_UILatchVideoSetting( const char *name ) {
+	int flags;
+	if ( !CL_UIVideoSetting( name ) )
+		return qfalse;
+	flags = Cvar_Flags( name );
+	return ( flags & CVAR_LATCH ) && !( flags & CVAR_PROTECTED );
+}
+
 /*
 ====================
 CL_UISystemCalls
@@ -726,19 +740,35 @@ intptr_t CL_UISystemCalls( intptr_t *args ) {
 		return 0;
 
 	case UI_CVAR_SET:
-		Cvar_SetSafe( VMA(1), VMA(2) );
+		if ( CL_UILatchVideoSetting( VMA(1) ) )
+			Cvar_SetLatched( VMA(1), VMA(2) );
+		else
+			Cvar_SetSafe( VMA(1), VMA(2) );
 		return 0;
 
 	case UI_CVAR_VARIABLEVALUE:
-		return FloatAsInt( Cvar_VariableValue( VMA(1) ) );
-
 	case UI_CVAR_VARIABLESTRINGBUFFER:
-		Cvar_VariableStringBuffer( VMA(1), VMA(2), args[3] );
+	{
+		const char *name = VMA(1);
+		const char *pending = CL_UIVideoSetting( name ) ? Cvar_PendingString( name ) : NULL;
+		if ( args[0] == UI_CVAR_VARIABLEVALUE )
+			return FloatAsInt( pending ? (float)atof( pending ) : Cvar_VariableValue( name ) );
+		if ( pending )
+			Q_strncpyz( VMA(2), pending, args[3] );
+		else
+			Cvar_VariableStringBuffer( name, VMA(2), args[3] );
 		return 0;
+	}
 
 	case UI_CVAR_SETVALUE:
-		Cvar_SetValueSafe( VMA(1), VMF(2) );
+	{
+		float value = VMF(2);
+		if ( CL_UILatchVideoSetting( VMA(1) ) )
+			Cvar_SetLatched( VMA(1), Q_isintegral( value ) ? va( "%i", (int)value ) : va( "%f", value ) );
+		else
+			Cvar_SetValueSafe( VMA(1), value );
 		return 0;
+	}
 
 	case UI_CVAR_RESET:
 		Cvar_Reset( VMA(1) );

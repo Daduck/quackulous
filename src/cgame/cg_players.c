@@ -1440,8 +1440,7 @@ static void CG_PlayerUpgrades( centity_t *cent, refEntity_t *torso )
     //identity matrix
     AxisCopy( axisDefault, jetpack.axis );
 
-    //FIXME: change to tag_back when it exists
-    CG_PositionRotatedEntityOnTag( &jetpack, torso, torso->hModel, "tag_head" );
+    CG_PositionRotatedEntityOnTag( &jetpack, torso, torso->hModel, "tag_back" );
 
     trap_R_AddRefEntityToScene( &jetpack );
 
@@ -1536,8 +1535,7 @@ static void CG_PlayerUpgrades( centity_t *cent, refEntity_t *torso )
     //identity matrix
     AxisCopy( axisDefault, battpack.axis );
 
-    //FIXME: change to tag_back when it exists
-    CG_PositionRotatedEntityOnTag( &battpack, torso, torso->hModel, "tag_head" );
+    CG_PositionRotatedEntityOnTag( &battpack, torso, torso->hModel, "tag_back" );
 
     trap_R_AddRefEntityToScene( &battpack );
   }

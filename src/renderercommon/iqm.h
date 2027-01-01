@@ -28,6 +28,15 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #define	IQM_MAX_JOINTS		128
 
+// Renderer batches preserve triangle order. Small meshes reference the source
+// arrays directly. Large meshes use local indices and a source vertex lookup.
+typedef struct iqmBatch_s {
+    int firstVertex, numVertices, numIndices;
+    const int *vertices;
+    const int *indices;
+    struct iqmBatch_s *next;
+} iqmBatch_t;
+
 typedef struct iqmheader
 {
     char magic[16];

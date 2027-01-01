@@ -190,7 +190,29 @@ void WriteTGA (char *filename, byte *data, int width, int height) {
 	ri.Free (buffer);
 }
 
-static glyphInfo_t *RE_ConstructGlyphInfo(unsigned char *imageOut, int *xOut, int *yOut, int *maxHeight, FT_Face face, const unsigned char c, qboolean calcHeight) {
+// Measure before allocating or uploading pages. Every glyph must fit an
+// empty page, otherwise the page flush would retry the same glyph forever.
+static qboolean R_MeasureFont(FT_Face face, int *maxHeight) {
+	int c, left, right, width, top, bottom, height, pitch;
+
+	*maxHeight = 0;
+	for (c = GLYPH_START; c <= GLYPH_END; c++) {
+		if (FT_Load_Char(face, c, FT_LOAD_NO_BITMAP) ||
+		    face->glyph->format != ft_glyph_format_outline) {
+			return qfalse;
+		}
+		R_GetGlyphInfo(face->glyph, &left, &right, &width, &top, &bottom, &height, &pitch);
+		if (pitch < 0 || pitch >= FONT_ATLAS_SIZE - 2 ||
+		    height < 0 || height >= FONT_ATLAS_SIZE - 2) {
+			return qfalse;
+		}
+		if (height > *maxHeight)
+			*maxHeight = height;
+	}
+	return qtrue;
+}
+
+static glyphInfo_t *RE_ConstructGlyphInfo(unsigned char *imageOut, int *xOut, int *yOut, int maxHeight, FT_Face face, const unsigned char c) {
 	int i;
 	static glyphInfo_t glyph;
 	unsigned char *src, *dst;
@@ -200,21 +222,12 @@ static glyphInfo_t *RE_ConstructGlyphInfo(unsigned char *imageOut, int *xOut, in
 	Com_Memset(&glyph, 0, (int)sizeof(glyphInfo_t));
 	// make sure everything is here
 	if (face != NULL) {
-		FT_Load_Glyph(face, FT_Get_Char_Index( face, c), FT_LOAD_DEFAULT );
+		if (FT_Load_Char(face, c, FT_LOAD_NO_BITMAP))
+			return &glyph;
 		bitmap = R_RenderGlyph(face->glyph, &glyph);
 		if (bitmap) {
 			glyph.xSkip = (face->glyph->metrics.horiAdvance >> 6) + 1;
 		} else {
-			return &glyph;
-		}
-
-		if (glyph.height > *maxHeight) {
-			*maxHeight = glyph.height;
-		}
-
-		if (calcHeight) {
-			ri.Free(bitmap->buffer);
-			ri.Free(bitmap);
 			return &glyph;
 		}
 
@@ -233,10 +246,10 @@ static glyphInfo_t *RE_ConstructGlyphInfo(unsigned char *imageOut, int *xOut, in
 		// we need to make sure we fit
 		if (*xOut + scaled_width + 1 >= (FONT_ATLAS_SIZE - 1)) {
 			*xOut = 0;
-			*yOut += *maxHeight + 1;
+			*yOut += maxHeight + 1;
 		}
 
-		if (*yOut + *maxHeight + 1 >= (FONT_ATLAS_SIZE - 1)) {
+		if (*yOut + maxHeight + 1 >= (FONT_ATLAS_SIZE - 1)) {
 			*yOut = -1;
 			*xOut = -1;
 			ri.Free(bitmap->buffer);
@@ -364,11 +377,6 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 
 	R_IssuePendingRenderCommands();
 
-	if (registeredFontCount >= MAX_FONTS) {
-		ri.Printf(PRINT_WARNING, "RE_RegisterFont: Too many fonts registered already.\n");
-		return;
-	}
-
 	Com_sprintf(cacheKey, (int)sizeof(cacheKey), "%s_%i", fontName, pointSize);
 	for (i = 0; i < registeredFontCount; i++) {
 		if (Q_stricmp(cacheKey, registeredFont[i].name) == 0) {
@@ -377,8 +385,13 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 		}
 	}
 
+	if (registeredFontCount >= MAX_FONTS) {
+		ri.Printf(PRINT_WARNING, "RE_RegisterFont: Too many fonts registered already.\n");
+		return;
+	}
+
 #ifdef BUILD_FREETYPE
-	if (ftLibrary != NULL) {
+	if (ftLibrary != NULL && pointSize <= FONT_ATLAS_SIZE) {
 		// Try exact TTF path (or <fontName>.ttf), then bundled fonts/default.ttf
 		ext = COM_GetExtension(fontName);
 		if (ext && !Q_stricmp(ext, "ttf")) {
@@ -389,29 +402,24 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 
 		len = ri.FS_ReadFile(ttfPath, &faceData);
 		if (len <= 0) {
+			if (faceData)
+				ri.FS_FreeFile(faceData);
 			Q_strncpyz(ttfPath, "fonts/default.ttf", (int)sizeof(ttfPath));
 			len = ri.FS_ReadFile(ttfPath, &faceData);
 		}
 
-		if (len > 0 && faceData != NULL) {
+		if (faceData != NULL) {
 			dpiScale = (glConfig.vidHeight > 0) ? ((float)glConfig.vidHeight / 480.0f) : 1.0f;
 			dpiScale = Com_Clamp(1.0f, 3.0f, dpiScale);
 			dpi = 72.0f * dpiScale;
 
-			if (!FT_New_Memory_Face(ftLibrary, faceData, len, 0, &face) &&
-			    !FT_Set_Char_Size(face, pointSize << 6, pointSize << 6, (FT_UInt)dpi, (FT_UInt)dpi)) {
+			if (len > 0 && !FT_New_Memory_Face(ftLibrary, faceData, len, 0, &face) &&
+			    !FT_Set_Char_Size(face, pointSize << 6, pointSize << 6, (FT_UInt)dpi, (FT_UInt)dpi) &&
+			    R_MeasureFont(face, &maxHeight)) {
 				out = ri.Malloc(FONT_ATLAS_SIZE * FONT_ATLAS_SIZE);
 				if (out != NULL) {
 					Com_Memset(out, 0, FONT_ATLAS_SIZE * FONT_ATLAS_SIZE);
 					Com_Memset(font, 0, (int)sizeof(fontInfo_t));
-
-					maxHeight = 0;
-					xOut = 0;
-					yOut = 0;
-
-					for (i = GLYPH_START; i <= GLYPH_END; i++) {
-						RE_ConstructGlyphInfo(out, &xOut, &yOut, &maxHeight, face, (unsigned char)i, qtrue);
-					}
 
 					xOut = 0;
 					yOut = 0;
@@ -423,7 +431,7 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 						if (i == GLYPH_END + 1) {
 							xOut = yOut = -1;
 						} else {
-							glyph = RE_ConstructGlyphInfo(out, &xOut, &yOut, &maxHeight, face, (unsigned char)i, qfalse);
+							glyph = RE_ConstructGlyphInfo(out, &xOut, &yOut, maxHeight, face, (unsigned char)i);
 						}
 
 						if (xOut == -1 || yOut == -1) {
@@ -492,13 +500,6 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 
 	// Legacy pre-baked .dat/.tga fallback
 	Com_sprintf(name, (int)sizeof(name), "fonts/fontImage_%i.dat", pointSize);
-	for (i = 0; i < registeredFontCount; i++) {
-		if (Q_stricmp(name, registeredFont[i].name) == 0) {
-			Com_Memcpy(font, &registeredFont[i], (int)sizeof(fontInfo_t));
-			return;
-		}
-	}
-
 	len = ri.FS_ReadFile(name, NULL);
 	if (len == (int)sizeof(fontInfo_t)) {
 		ri.FS_ReadFile(name, &faceData);
