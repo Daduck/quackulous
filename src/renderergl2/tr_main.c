@@ -1116,11 +1116,10 @@ R_SetupProjectionZ
 Sets the z-component transformation part in the projection matrix
 ===============
 */
-void R_SetupProjectionZ(viewParms_t *dest)
+void R_SetupProjectionZ(viewParms_t *dest, float zNear)
 {
-	float zNear, zFar, depth;
-	
-	zNear = r_znear->value;
+	float zFar, depth;
+
 	zFar	= dest->zFar;
 
 	depth	= zFar - zNear;
@@ -1978,7 +1977,7 @@ void R_GenerateDrawSurfs( void ) {
 	}
 
 	// we know the size of the clipping volume. Now set the rest of the projection matrix.
-	R_SetupProjectionZ (&tr.viewParms);
+	R_SetupProjectionZ( &tr.viewParms, r_znear->value );
 
 	R_AddEntitySurfaces ();
 }

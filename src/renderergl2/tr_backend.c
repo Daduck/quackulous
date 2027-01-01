@@ -441,16 +441,14 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	int				dlighted, oldDlighted;
 	int				pshadowed, oldPshadowed;
 	int             cubemapIndex, oldCubemapIndex;
-	qboolean		depthRange, oldDepthRange, isCrosshair, wasCrosshair;
+	qboolean		depthRange, oldDepthRange;
+	float			projectionNear, oldProjectionNear;
 	int				i;
 	drawSurf_t		*drawSurf;
 	int				oldSort;
 	float			originalTime;
 	FBO_t*			fbo = NULL;
 	qboolean		inQuery = qfalse;
-
-	float			depth[2];
-
 
 	// save original time for entity shader offsets
 	originalTime = backEnd.refdef.floatTime;
@@ -463,14 +461,11 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	oldShader = NULL;
 	oldFogNum = -1;
 	oldDepthRange = qfalse;
-	wasCrosshair = qfalse;
+	oldProjectionNear = 0.0f;
 	oldDlighted = qfalse;
 	oldPshadowed = qfalse;
 	oldCubemapIndex = -1;
 	oldSort = -1;
-
-	depth[0] = 0.f;
-	depth[1] = 1.f;
 
 	backEnd.pc.c_surfaces += numDrawSurfs;
 
@@ -512,8 +507,8 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		// change the modelview matrix if needed
 		//
 		if ( entityNum != oldEntityNum ) {
-			qboolean sunflare = qfalse;
-			depthRange = isCrosshair = qfalse;
+			depthRange = qfalse;
+			projectionNear = 0.0f; // zero selects the original world projection
 
 			if ( entityNum != REFENTITYNUM_WORLD ) {
 				backEnd.currentEntity = &backEnd.refdef.entities[entityNum];
@@ -530,13 +525,19 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 					R_TransformDlights( backEnd.refdef.num_dlights, backEnd.refdef.dlights, &backEnd.or );
 				}
 
-				if(backEnd.currentEntity->e.renderfx & RF_DEPTHHACK)
-				{
-					// hack the depth range to prevent view model from poking into walls
+				if ( backEnd.currentEntity->e.renderfx & RF_DEPTHHACK ) {
+					int flags = backEnd.currentEntity->e.renderfx;
 					depthRange = qtrue;
-					
-					if(backEnd.currentEntity->e.renderfx & RF_CROSSHAIR)
-						isCrosshair = qtrue;
+
+					// Depth range alone cannot prevent near-plane clipping.
+					// First-person weapons extend inside GL2's four-unit near
+					// plane. Match GL1's one-unit clearance for these draws.
+					if ( !(flags & RF_CROSSHAIR) ) {
+						if ( (flags & RF_FIRST_PERSON) && r_znear->value > 1.0f )
+							projectionNear = 1.0f;
+						else if ( backEnd.viewParms.stereoFrame != STEREO_CENTER )
+							projectionNear = r_znear->value;
+					}
 				}
 			} else {
 				backEnd.currentEntity = &tr.worldEntity;
@@ -550,57 +551,25 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 
 			GL_SetModelviewMatrix( backEnd.or.modelMatrix );
 
-			//
-			// change depthrange. Also change projection matrix so first person weapon does not look like coming
-			// out of the screen.
-			//
-			if (oldDepthRange != depthRange || wasCrosshair != isCrosshair)
-			{
-				if (depthRange)
-				{
-					if(backEnd.viewParms.stereoFrame != STEREO_CENTER)
-					{
-						if(isCrosshair)
-						{
-							if(oldDepthRange)
-							{
-								// was not a crosshair but now is, change back proj matrix
-								GL_SetProjectionMatrix( backEnd.viewParms.projectionMatrix );
-							}
-						}
-						else
-						{
-							viewParms_t temp = backEnd.viewParms;
+			// A crosshair or flare can follow a weapon in the same depth range.
+			if ( oldProjectionNear != projectionNear ) {
+				if ( projectionNear > 0.0f ) {
+					viewParms_t temp = backEnd.viewParms;
 
-							R_SetupProjection(&temp, r_znear->value, 0, qfalse);
-
-							GL_SetProjectionMatrix( temp.projectionMatrix );
-						}
-					}
-
- 					if(!oldDepthRange)
-					{
-						depth[0] = 0;
-						depth[1] = 0.3f;
- 						qglDepthRange (depth[0], depth[1]);
-	 				}
+					// Preserve the existing stereo convergence distance.
+					if ( temp.stereoFrame != STEREO_CENTER )
+						R_SetupProjection( &temp, r_znear->value, 0, qfalse );
+					R_SetupProjectionZ( &temp, projectionNear );
+					GL_SetProjectionMatrix( temp.projectionMatrix );
+				} else {
+					GL_SetProjectionMatrix( backEnd.viewParms.projectionMatrix );
 				}
-				else
-				{
-					if(!wasCrosshair && backEnd.viewParms.stereoFrame != STEREO_CENTER)
-					{
-						GL_SetProjectionMatrix( backEnd.viewParms.projectionMatrix );
-					}
+				oldProjectionNear = projectionNear;
+			}
 
-					if (!sunflare)
-						qglDepthRange (0, 1);
-
-					depth[0] = 0;
-					depth[1] = 1;
-				}
-
+			if ( oldDepthRange != depthRange ) {
+				qglDepthRange( 0, depthRange ? 0.3f : 1.0f );
 				oldDepthRange = depthRange;
-				wasCrosshair = isCrosshair;
 			}
 
 			oldEntityNum = entityNum;
@@ -624,8 +593,9 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	if (glRefConfig.framebufferObject)
 		FBO_Bind(fbo);
 
-	// go back to the world modelview matrix
-
+	// The last surface in this pass can itself be a view weapon.
+	if ( oldProjectionNear > 0.0f )
+		GL_SetProjectionMatrix( backEnd.viewParms.projectionMatrix );
 	GL_SetModelviewMatrix( backEnd.viewParms.world.modelMatrix );
 
 	qglDepthRange (0, 1);

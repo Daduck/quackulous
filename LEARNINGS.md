@@ -216,3 +216,8 @@
 - A compiled VM store failed with the data base register pointing into the operand stack. A headless game VM reproduced the fault. The generated caller must reserve 32 bytes of Win64 home space after stack alignment before calling DoSyscall. Restoring the saved stack pointer releases that space.
 - Pure connections require packaged bytecode even when the profile requests a native UI. The original 1.1 UI then reports a missing ui/menus.txt. An error inside UI_INIT can disconnect and unload the UI. Publish the VM for callbacks only after initialization succeeds.
 - The server browser and host menu opt into compact layout before aspect compensation. Transform item rectangles, type sizes and list metrics together so mouse coordinates still match the controls. Leave the full-screen background and other menus unchanged.
+
+### 2027-01-01 - First-person weapon clipping in OpenGL 2
+
+- GL2's four-unit world near plane cuts through the back of the human blaster. The depth range changes how depth is stored after clipping. It cannot recover clipped triangles. Use a near plane of at most one unit for first-person weapon draws, as in GL1, and restore the world projection on every transition and at the end of the pass.
+- To reproduce, start a local Transit devmap at 3440 x 1440 with `cg_fovBasis 1`, join humans, spawn with the rifle, then run `itemact blaster`. The bright spawn rings make the gap visible. Compare `r_znear 4` and `r_znear 1` without moving the weapon. The rear housing should remain solid at both values.

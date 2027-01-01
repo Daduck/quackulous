@@ -16,6 +16,7 @@
 
 ## Current phase
 
+- First-person blaster (`done` in local Release). Reproduced the missing rear faces on Transit at 3440 x 1440. Verified the GL2 correction with the default world near plane at both 3440 x 1440 and 3840 x 2160 in windowed mode. Checked firing, movement, the rifle and hiding the gun. All five targeted Release checks passed (layout, GL2 startup, lighting, renderer bootstrap and ultrawide window).
 - Local hosting (`done` for native Release): Play > Create server > Match > Play & host entered A.T.C.S. and quit cleanly in isolated 3840 x 2160 windows with GL1 and GL2. The smoke invokes the shipped menu action on open. Inspected fresh-profile browser and match screenshots at 3840 x 2160 and Advanced at 3440 x 1440. Release headless CTest passed 3/3.
 - Pure hosting (`blocked` by stock bytecode): the original UI QVM still fails initialization. The debugger confirmed the client returns to native menus after this error. Compatible packaged modules remain in BACKLOG.md.
 
