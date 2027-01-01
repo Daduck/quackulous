@@ -2439,7 +2439,7 @@ static void CG_DrawTutorial( rectDef_t *rect, float text_x, float text_y, vec4_t
   vec4_t textColor;
   const char *text;
 
-  if( !cg_tutorial.integer )
+  if( !cg_tutorial.integer || ( trap_Key_GetCatcher( ) & KEYCATCH_UI ) )
     return;
 
   text = CG_TutorialText( );
@@ -2615,6 +2615,44 @@ static void CG_DrawCrosshairImage( rectDef_t *rect, vec4_t color )
   }
 }
 
+// Keep the incoming direction anchored in the world as the camera turns.
+// A single atlas sample avoids a separate draw for every segment of the arc.
+static void CG_DrawDamageIndicator( float cx, float cy )
+{
+  int elapsed = cg.time - cg.damageTime;
+  int sector;
+  float front, right, u, v;
+  float w = 76.0f * cgDC.aspectScale, h = 76.0f;
+  float x = cx - w * 0.5f, y = cy - h * 0.5f;
+  vec4_t color = { 1.0f, 0.18f, 0.1f, 1.0f };
+
+  if( !cg_damageIndicator.integer || !cgs.media.damageArcShader ||
+      !cg.damageTime || elapsed < 0 || elapsed >= 600 ||
+      VectorCompare( cg.damageDirection, vec3_origin ) )
+    return;
+
+  front = DotProduct( cg.damageDirection, cg.refdef.viewaxis[ 0 ] );
+  right = -DotProduct( cg.damageDirection, cg.refdef.viewaxis[ 1 ] );
+  // A nearly vertical vector has an unreliable horizontal heading.
+  if( front * front + right * right < 0.0025f )
+  {
+    front = DotProduct( cg.damageDirection, cg.refdef.viewaxis[ 2 ] );
+    right = 0.0f;
+  }
+
+  sector = (int)floor( atan2( right, front ) * ( 8.0 / M_PI ) + 16.5 ) % 16;
+  u = ( sector % 4 ) * 0.25f;
+  v = ( sector / 4 ) * 0.25f;
+
+  if( cg.snap->ps.stats[ STAT_TEAM ] == TEAM_ALIENS )
+    VectorSet( color, 0.4f, 1.0f, 0.32f );
+  color[ 3 ] = 1.0f - elapsed / 600.0f;
+  CG_AdjustFrom640( &x, &y, &w, &h );
+  trap_R_SetColor( color );
+  trap_R_DrawStretchPic( x, y, w, h, u, v, u + 0.25f, v + 0.25f, cgs.media.damageArcShader );
+  trap_R_SetColor( NULL );
+}
+
 static void CG_DrawCrosshair( rectDef_t *rect, vec4_t color )
 {
   float cx = rect->x + rect->w * 0.5f;
@@ -2656,36 +2694,7 @@ static void CG_DrawCrosshair( rectDef_t *rect, vec4_t color )
     }
   }
 
-  // Directional damage indicator bars driven by cg.damageX / cg.damageY
-  if( cg.damageTime > 0 && ( cg.damageX != 0.0f || cg.damageY != 0.0f ) )
-  {
-    int elapsed = cg.time - cg.damageTime;
-    if( elapsed >= 0 && elapsed < 600 )
-    {
-      float alpha = ( 1.0f - (float)elapsed / 600.0f ) * 0.85f;
-      vec4_t dCol;
-      float r = 28.0f;
-
-      if( cg.snap->ps.stats[ STAT_TEAM ] == TEAM_ALIENS )
-      {
-        dCol[ 0 ] = 0.35f; dCol[ 1 ] = 1.0f; dCol[ 2 ] = 0.35f; dCol[ 3 ] = alpha;
-      }
-      else
-      {
-        dCol[ 0 ] = 1.0f; dCol[ 1 ] = 0.15f; dCol[ 2 ] = 0.1f; dCol[ 3 ] = alpha;
-      }
-
-      if( cg.damageX < -0.2f )
-        CG_FillRect( cx - r * cgDC.aspectScale, cy - 14.0f, 3.0f * cgDC.aspectScale, 28.0f, dCol );
-      else if( cg.damageX > 0.2f )
-        CG_FillRect( cx + ( r - 3.0f ) * cgDC.aspectScale, cy - 14.0f, 3.0f * cgDC.aspectScale, 28.0f, dCol );
-
-      if( cg.damageY > 0.2f )
-        CG_FillRect( cx - 14.0f * cgDC.aspectScale, cy - r, 28.0f * cgDC.aspectScale, 3.0f, dCol );
-      else if( cg.damageY < -0.2f )
-        CG_FillRect( cx - 14.0f * cgDC.aspectScale, cy + ( r - 3.0f ), 28.0f * cgDC.aspectScale, 3.0f, dCol );
-    }
-  }
+  CG_DrawDamageIndicator( cx, cy );
 }
 
 

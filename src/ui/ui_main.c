@@ -1128,6 +1128,8 @@ static void UI_StartServerRefresh( qboolean full )
 int frameCount = 0;
 int startTime;
 
+static void UI_RefreshEquipmentMenu( void );
+
 #define UI_FPS_FRAMES 4
 void UI_Refresh( int realtime )
 {
@@ -1163,6 +1165,7 @@ void UI_Refresh( int realtime )
 
   if( Menu_Count() > 0 )
   {
+    UI_RefreshEquipmentMenu( );
     Menu_UpdateAll( );
     Menu_PaintAll( );
     UI_DoServerRefresh( );
@@ -1564,36 +1567,50 @@ void UI_Load( void )
 
 }
 
-/*
-===============
-UI_GetCurrentAlienStage
-===============
-*/
-static stage_t UI_GetCurrentAlienStage( void )
+// The cgame passes unsigned decimal fields in ui_stages, ui_currentClass
+// and ui_carriage. Reject partial fields and overflow before using IDs as bits.
+static qboolean UI_ReadNumber( const char **cursor, int limit, int *out )
 {
-  char    buffer[ MAX_TOKEN_CHARS ];
-  stage_t stage, dummy;
+  const char *p = *cursor;
+  int value = 0;
 
-  trap_Cvar_VariableStringBuffer( "ui_stages", buffer, (int)sizeof( buffer ) );
-  sscanf( buffer, "%d %d", ( int * ) & stage , ( int * ) & dummy );
+  if( *p < '0' || *p > '9' )
+    return qfalse;
 
-  return stage;
+  while( *p >= '0' && *p <= '9' )
+  {
+    int digit = *p++ - '0';
+    if( value > limit / 10 || ( value == limit / 10 && digit > limit % 10 ) )
+      return qfalse;
+    value = value * 10 + digit;
+  }
+  *out = value;
+  *cursor = p;
+  return qtrue;
 }
 
-/*
-===============
-UI_GetCurrentHumanStage
-===============
-*/
-static stage_t UI_GetCurrentHumanStage( void )
+static stage_t UI_GetCurrentStage( team_t team )
 {
-  char    buffer[ MAX_TOKEN_CHARS ];
-  stage_t stage, dummy;
+  char buffer[ MAX_TOKEN_CHARS ];
+  const char *p = buffer;
+  int alien, human;
 
   trap_Cvar_VariableStringBuffer( "ui_stages", buffer, (int)sizeof( buffer ) );
-  sscanf( buffer, "%d %d", ( int * ) & dummy, ( int * ) & stage );
+  if( !UI_ReadNumber( &p, S3, &alien ) || *p++ != ' ' ||
+      !UI_ReadNumber( &p, S3, &human ) || *p )
+    return S1;
 
-  return stage;
+  return team == TEAM_ALIENS ? alien : human;
+}
+
+static qboolean UI_GetEvolutionState( int *from, int *credits )
+{
+  char buffer[ MAX_STRING_CHARS ];
+  const char *p = buffer;
+
+  trap_Cvar_VariableStringBuffer( "ui_currentClass", buffer, (int)sizeof( buffer ) );
+  return UI_ReadNumber( &p, PCL_HUMAN - 1, from ) && *from != PCL_NONE &&
+         *p++ == ' ' && UI_ReadNumber( &p, INT_MAX - 1, credits ) && !*p;
 }
 
 /*
@@ -1610,16 +1627,12 @@ static void UI_DrawInfoPane( menuItem_t *list, int count, int index,
   char        *string = "";
 
   menuItem_t  *item;
-  int         class = PCL_NONE, credits = 0;
-  char        ui_currentClass[ MAX_STRING_CHARS ];
+  int         class, credits;
 
   if( index < 0 || index >= count )
     return;
 
   item = &list[ index ];
-  trap_Cvar_VariableStringBuffer( "ui_currentClass", ui_currentClass, MAX_STRING_CHARS );
-
-  sscanf( ui_currentClass, "%d %d", &class, &credits );
 
   switch( item->type )
   {
@@ -1628,9 +1641,10 @@ static void UI_DrawInfoPane( menuItem_t *list, int count, int index,
       break;
 
     case INFOTYPE_CLASS:
-      value = ( BG_ClassCanEvolveFromTo( class, item->v.pclass, credits,
-                                         UI_GetCurrentAlienStage(), 0 ) +
-                ALIEN_CREDITS_PER_KILL - 1 ) / ALIEN_CREDITS_PER_KILL;
+      if( list == uiInfo.alienUpgradeList && UI_GetEvolutionState( &class, &credits ) )
+        value = ( BG_ClassCanEvolveFromTo( class, item->v.pclass, credits,
+                                          UI_GetCurrentStage( TEAM_ALIENS ), 0 ) +
+                  ALIEN_CREDITS_PER_KILL - 1 ) / ALIEN_CREDITS_PER_KILL;
 
       if( value < 1 )
       {
@@ -2277,7 +2291,7 @@ static void UI_LoadAlienClasses( void )
     UI_AddClass( PCL_ALIEN_LEVEL0 );
 
   if( BG_ClassIsAllowed( PCL_ALIEN_BUILDER0_UPG ) &&
-      BG_ClassAllowedInStage( PCL_ALIEN_BUILDER0_UPG, UI_GetCurrentAlienStage( ) ) )
+      BG_ClassAllowedInStage( PCL_ALIEN_BUILDER0_UPG, UI_GetCurrentStage( TEAM_ALIENS ) ) )
     UI_AddClass( PCL_ALIEN_BUILDER0_UPG );
   else if( BG_ClassIsAllowed( PCL_ALIEN_BUILDER0 ) )
     UI_AddClass( PCL_ALIEN_BUILDER0 );
@@ -2321,55 +2335,49 @@ static void UI_LoadHumanItems( void )
 UI_ParseCarriageList
 ===============
 */
-static void UI_ParseCarriageList( void )
+static qboolean UI_ParseCarriageList( void )
 {
-  int  i;
   char carriageCvar[ MAX_TOKEN_CHARS ];
-  char *iterator;
-  char buffer[ MAX_TOKEN_CHARS ];
-  char *bufPointer;
+  const char *p = carriageCvar;
+  int weapons = 0, upgrades = 0;
 
   trap_Cvar_VariableStringBuffer( "ui_carriage", carriageCvar, (int)sizeof( carriageCvar ) );
-  iterator = carriageCvar;
+  uiInfo.weapons = uiInfo.upgrades = 0;
 
-  uiInfo.weapons = 0;
-  uiInfo.upgrades = 0;
-
-  //simple parser to give rise to weapon/upgrade list
-
-  while( iterator && iterator[ 0 ] != '$' )
+  // CG_SetUIVars sends at most one weapon, then upgrades and a final '$'.
+  while( *p && *p != '$' )
   {
-    bufPointer = buffer;
+    char type = *p++;
+    int id, limit = type == 'W' ? WP_NUM_WEAPONS : UP_NUM_UPGRADES;
+    if( ( type != 'W' && type != 'U' ) ||
+        !UI_ReadNumber( &p, limit - 1, &id ) || !id || *p++ != ' ' )
+      return qfalse;
 
-    if( iterator[ 0 ] == 'W' )
+    if( type == 'W' )
     {
-      iterator++;
-
-      while( iterator[ 0 ] != ' ' )
-        *bufPointer++ = *iterator++;
-
-      *bufPointer++ = '\n';
-
-      i = atoi( buffer );
-
-      uiInfo.weapons |= ( 1 << i );
+      if( weapons )
+        return qfalse;
+      weapons = 1 << id;
     }
-    else if( iterator[ 0 ] == 'U' )
-    {
-      iterator++;
-
-      while( iterator[ 0 ] != ' ' )
-        *bufPointer++ = *iterator++;
-
-      *bufPointer++ = '\n';
-
-      i = atoi( buffer );
-
-      uiInfo.upgrades |= ( 1 << i );
-    }
-
-    iterator++;
+    else
+      upgrades |= 1 << id;
   }
+
+  if( *p != '$' || p[ 1 ] )
+    return qfalse;
+  uiInfo.weapons = weapons;
+  uiInfo.upgrades = upgrades;
+  return qtrue;
+}
+
+// A server update can replace a row between two clicks without changing
+// the list size. Only cancel a pending click if its own command changed.
+static void UI_SetEquipmentCommand( menuItem_t *list, int feeder, int row, const char *text )
+{
+  const char *cmd = String_Alloc( text );
+  if( list[ row ].cmd != cmd )
+    Menu_InvalidateFeederClick( feeder, row );
+  list[ row ].cmd = cmd;
 }
 
 /*
@@ -2380,10 +2388,12 @@ UI_LoadHumanArmouryBuys
 static void UI_LoadHumanArmouryBuys( void )
 {
   int i, j = 0;
-  stage_t stage = UI_GetCurrentHumanStage( );
+  stage_t stage = UI_GetCurrentStage( TEAM_HUMANS );
   int slots = 0;
 
-  UI_ParseCarriageList( );
+  uiInfo.humanArmouryBuyCount = 0;
+  if( !UI_ParseCarriageList( ) )
+    return;
 
   for( i = WP_NONE + 1; i < WP_NUM_WEAPONS; i++ )
   {
@@ -2397,8 +2407,6 @@ static void UI_LoadHumanArmouryBuys( void )
       slots |= BG_Upgrade( i )->slots;
   }
 
-  uiInfo.humanArmouryBuyCount = 0;
-
   for( i = WP_NONE + 1; i < WP_NUM_WEAPONS; i++ )
   {
     if( BG_Weapon( i )->team == TEAM_HUMANS &&
@@ -2409,8 +2417,8 @@ static void UI_LoadHumanArmouryBuys( void )
         !( uiInfo.weapons & ( 1 << i ) ) )
     {
       uiInfo.humanArmouryBuyList[ j ].text = BG_Weapon( i )->humanName;
-      uiInfo.humanArmouryBuyList[ j ].cmd =
-        String_Alloc( va( "cmd buy %s\n", BG_Weapon( i )->name ) );
+      UI_SetEquipmentCommand( uiInfo.humanArmouryBuyList, FEEDER_TREMHUMANARMOURYBUY, j,
+                              va( "cmd buy %s\n", BG_Weapon( i )->name ) );
       uiInfo.humanArmouryBuyList[ j ].type = INFOTYPE_WEAPON;
       uiInfo.humanArmouryBuyList[ j ].v.weapon = i;
 
@@ -2430,8 +2438,8 @@ static void UI_LoadHumanArmouryBuys( void )
         !( uiInfo.upgrades & ( 1 << i ) ) )
     {
       uiInfo.humanArmouryBuyList[ j ].text = BG_Upgrade( i )->humanName;
-      uiInfo.humanArmouryBuyList[ j ].cmd =
-        String_Alloc( va( "cmd buy %s\n", BG_Upgrade( i )->name ) );
+      UI_SetEquipmentCommand( uiInfo.humanArmouryBuyList, FEEDER_TREMHUMANARMOURYBUY, j,
+                              va( "cmd buy %s\n", BG_Upgrade( i )->name ) );
       uiInfo.humanArmouryBuyList[ j ].type = INFOTYPE_UPGRADE;
       uiInfo.humanArmouryBuyList[ j ].v.upgrade = i;
 
@@ -2452,15 +2460,16 @@ static void UI_LoadHumanArmourySells( void )
   int i, j = 0;
 
   uiInfo.humanArmourySellCount = 0;
-  UI_ParseCarriageList( );
+  if( !UI_ParseCarriageList( ) )
+    return;
 
   for( i = WP_NONE + 1; i < WP_NUM_WEAPONS; i++ )
   {
     if( uiInfo.weapons & ( 1 << i ) )
     {
       uiInfo.humanArmourySellList[ j ].text = BG_Weapon( i )->humanName;
-      uiInfo.humanArmourySellList[ j ].cmd =
-        String_Alloc( va( "cmd sell %s\n", BG_Weapon( i )->name ) );
+      UI_SetEquipmentCommand( uiInfo.humanArmourySellList, FEEDER_TREMHUMANARMOURYSELL, j,
+                              va( "cmd sell %s\n", BG_Weapon( i )->name ) );
       uiInfo.humanArmourySellList[ j ].type = INFOTYPE_WEAPON;
       uiInfo.humanArmourySellList[ j ].v.weapon = i;
 
@@ -2475,8 +2484,8 @@ static void UI_LoadHumanArmourySells( void )
     if( uiInfo.upgrades & ( 1 << i ) )
     {
       uiInfo.humanArmourySellList[ j ].text = BG_Upgrade( i )->humanName;
-      uiInfo.humanArmourySellList[ j ].cmd =
-        String_Alloc( va( "cmd sell %s\n", BG_Upgrade( i )->name ) );
+      UI_SetEquipmentCommand( uiInfo.humanArmourySellList, FEEDER_TREMHUMANARMOURYSELL, j,
+                              va( "cmd sell %s\n", BG_Upgrade( i )->name ) );
       uiInfo.humanArmourySellList[ j ].type = INFOTYPE_UPGRADE;
       uiInfo.humanArmourySellList[ j ].v.upgrade = i;
 
@@ -2487,24 +2496,10 @@ static void UI_LoadHumanArmourySells( void )
   }
 }
 
-/*
-===============
-UI_ArmouryRefreshCb
-===============
-*/
-static void UI_ArmouryRefreshCb( void *data )
+static void UI_LoadHumanArmoury( void )
 {
-  int oldWeapons  = uiInfo.weapons;
-  int oldUpgrades = uiInfo.upgrades;
-
-  UI_ParseCarriageList( );
-
-  if( uiInfo.weapons != oldWeapons || uiInfo.upgrades != oldUpgrades )
-  {
-    UI_LoadHumanArmouryBuys( );
-    UI_LoadHumanArmourySells( );
-    UI_RemoveCaptureFunc( );
-  }
+  UI_LoadHumanArmouryBuys( );
+  UI_LoadHumanArmourySells( );
 }
 
 /*
@@ -2516,23 +2511,20 @@ static void UI_LoadAlienUpgrades( void )
 {
   int     i, j = 0;
 
-  int     class = PCL_NONE, credits = 0;
-  char    ui_currentClass[ MAX_STRING_CHARS ];
-  stage_t stage = UI_GetCurrentAlienStage( );
-
-  trap_Cvar_VariableStringBuffer( "ui_currentClass", ui_currentClass, MAX_STRING_CHARS );
-
-  sscanf( ui_currentClass, "%d %d", &class, &credits );
+  int     class, credits;
+  stage_t stage = UI_GetCurrentStage( TEAM_ALIENS );
 
   uiInfo.alienUpgradeCount = 0;
+  if( !UI_GetEvolutionState( &class, &credits ) )
+    return;
 
   for( i = PCL_NONE + 1; i < PCL_NUM_CLASSES; i++ )
   {
     if( BG_ClassCanEvolveFromTo( class, i, credits, stage, 0 ) >= 0 )
     {
       uiInfo.alienUpgradeList[ j ].text = BG_ClassConfig( i )->humanName;
-      uiInfo.alienUpgradeList[ j ].cmd =
-        String_Alloc( va( "cmd class %s\n", BG_Class( i )->name ) );
+      UI_SetEquipmentCommand( uiInfo.alienUpgradeList, FEEDER_TREMALIENUPGRADE, j,
+                              va( "cmd class %s\n", BG_Class( i )->name ) );
       uiInfo.alienUpgradeList[ j ].type = INFOTYPE_CLASS;
       uiInfo.alienUpgradeList[ j ].v.pclass = i;
 
@@ -2540,6 +2532,39 @@ static void UI_LoadAlienUpgrades( void )
 
       uiInfo.alienUpgradeCount++;
     }
+  }
+}
+
+// Server replies may arrive long after the click. Refresh only the visible
+// choice list, and only when its input changes, without capturing the mouse.
+static void UI_RefreshEquipmentMenu( void )
+{
+  static char lastState[ MAX_TOKEN_CHARS ], lastStages[ MAX_TOKEN_CHARS ];
+  char state[ MAX_TOKEN_CHARS ], stages[ MAX_TOKEN_CHARS ];
+  menuDef_t *menu = Menu_GetFocused( );
+  qboolean armoury;
+
+  if( !menu || !menu->window.name )
+    return;
+
+  armoury = !Q_stricmp( menu->window.name, "tremulous_humanarmoury" );
+  if( !armoury && Q_stricmp( menu->window.name, "tremulous_alienupgrade" ) )
+    return;
+
+  trap_Cvar_VariableStringBuffer( armoury ? "ui_carriage" : "ui_currentClass", state, sizeof( state ) );
+  trap_Cvar_VariableStringBuffer( "ui_stages", stages, sizeof( stages ) );
+  if( !strcmp( state, lastState ) && !strcmp( stages, lastStages ) )
+    return;
+
+  Q_strncpyz( lastState, state, sizeof( lastState ) );
+  Q_strncpyz( lastStages, stages, sizeof( lastStages ) );
+  if( armoury )
+    UI_LoadHumanArmoury( );
+  else
+  {
+    UI_LoadAlienUpgrades( );
+    if( !uiInfo.alienUpgradeCount )
+      UI_SetActiveMenu( UIMENU_NONE );
   }
 }
 
@@ -2553,10 +2578,10 @@ static void UI_LoadAlienBuilds( void )
   int     i, j = 0;
   stage_t stage;
 
-  UI_ParseCarriageList( );
-  stage = UI_GetCurrentAlienStage( );
-
   uiInfo.alienBuildCount = 0;
+  if( !UI_ParseCarriageList( ) )
+    return;
+  stage = UI_GetCurrentStage( TEAM_ALIENS );
 
   for( i = BA_NONE + 1; i < BA_NUM_BUILDABLES; i++ )
   {
@@ -2588,10 +2613,10 @@ static void UI_LoadHumanBuilds( void )
   int     i, j = 0;
   stage_t stage;
 
-  UI_ParseCarriageList( );
-  stage = UI_GetCurrentHumanStage( );
-
   uiInfo.humanBuildCount = 0;
+  if( !UI_ParseCarriageList( ) )
+    return;
+  stage = UI_GetCurrentStage( TEAM_HUMANS );
 
   for( i = BA_NONE + 1; i < BA_NUM_BUILDABLES; i++ )
   {
@@ -2899,14 +2924,26 @@ static void UI_Update( const char *name )
   }
 }
 
-//FIXME: lookup table
-// Inventory updates can shrink a feeder while the menu still has focus.
-static qboolean UI_ExecuteSelection( const menuItem_t *list, int count, int index )
+// Inventory, class or stage may have changed since the last paint. A valid
+// row number alone does not guarantee that it still names the same command.
+static qboolean UI_ExecuteSelection( const menuItem_t *list, const int *count,
+                                     int index, void (*reload)( void ) )
 {
-  if( index < 0 || index >= count || !list[ index ].cmd )
+  const char *cmd;
+  if( index < 0 || index >= *count )
     return qfalse;
 
-  trap_Cmd_ExecuteText( EXEC_APPEND, list[ index ].cmd );
+  cmd = list[ index ].cmd;
+  if( !cmd || !*cmd )
+    return qfalse;
+  if( reload )
+  {
+    reload( );
+    // String_Alloc interns each command for the lifetime of the UI.
+    if( index >= *count || list[ index ].cmd != cmd )
+      return qfalse;
+  }
+  trap_Cmd_ExecuteText( EXEC_APPEND, cmd );
   return qtrue;
 }
 
@@ -3014,33 +3051,35 @@ static void UI_RunMenuScript( char **args )
       UI_LoadTeams( );
     else if( Q_stricmp( name, "JoinTeam" ) == 0 )
     {
-      UI_ExecuteSelection( uiInfo.teamList, uiInfo.teamCount, uiInfo.teamIndex );
+      UI_ExecuteSelection( uiInfo.teamList, &uiInfo.teamCount, uiInfo.teamIndex, NULL );
     }
     else if( Q_stricmp( name, "LoadHumanItems" ) == 0 )
       UI_LoadHumanItems( );
     else if( Q_stricmp( name, "SpawnWithHumanItem" ) == 0 )
     {
-      UI_ExecuteSelection( uiInfo.humanItemList, uiInfo.humanItemCount, uiInfo.humanItemIndex );
+      UI_ExecuteSelection( uiInfo.humanItemList, &uiInfo.humanItemCount,
+                           uiInfo.humanItemIndex, UI_LoadHumanItems );
     }
     else if( Q_stricmp( name, "LoadAlienClasses" ) == 0 )
       UI_LoadAlienClasses( );
     else if( Q_stricmp( name, "SpawnAsAlienClass" ) == 0 )
     {
-      UI_ExecuteSelection( uiInfo.alienClassList, uiInfo.alienClassCount, uiInfo.alienClassIndex );
+      UI_ExecuteSelection( uiInfo.alienClassList, &uiInfo.alienClassCount,
+                           uiInfo.alienClassIndex, UI_LoadAlienClasses );
     }
     else if( Q_stricmp( name, "LoadHumanArmouryBuys" ) == 0 )
       UI_LoadHumanArmouryBuys( );
     else if( Q_stricmp( name, "BuyFromArmoury" ) == 0 )
     {
-      if( UI_ExecuteSelection( uiInfo.humanArmouryBuyList, uiInfo.humanArmouryBuyCount, uiInfo.humanArmouryBuyIndex ) )
-        UI_InstallCaptureFunc( UI_ArmouryRefreshCb, NULL, 1000 );
+      UI_ExecuteSelection( uiInfo.humanArmouryBuyList, &uiInfo.humanArmouryBuyCount,
+                           uiInfo.humanArmouryBuyIndex, UI_LoadHumanArmoury );
     }
     else if( Q_stricmp( name, "LoadHumanArmourySells" ) == 0 )
       UI_LoadHumanArmourySells( );
     else if( Q_stricmp( name, "SellToArmoury" ) == 0 )
     {
-      if( UI_ExecuteSelection( uiInfo.humanArmourySellList, uiInfo.humanArmourySellCount, uiInfo.humanArmourySellIndex ) )
-        UI_InstallCaptureFunc( UI_ArmouryRefreshCb, NULL, 1000 );
+      UI_ExecuteSelection( uiInfo.humanArmourySellList, &uiInfo.humanArmourySellCount,
+                           uiInfo.humanArmourySellIndex, UI_LoadHumanArmoury );
     }
     else if( Q_stricmp( name, "LoadAlienUpgrades" ) == 0 )
     {
@@ -3049,23 +3088,26 @@ static void UI_RunMenuScript( char **args )
       //disallow the menu if it would be empty
 
       if( uiInfo.alienUpgradeCount <= 0 )
-        Menus_CloseAll( );
+        UI_SetActiveMenu( UIMENU_NONE );
     }
     else if( Q_stricmp( name, "UpgradeToNewClass" ) == 0 )
     {
-      UI_ExecuteSelection( uiInfo.alienUpgradeList, uiInfo.alienUpgradeCount, uiInfo.alienUpgradeIndex );
+      UI_ExecuteSelection( uiInfo.alienUpgradeList, &uiInfo.alienUpgradeCount,
+                           uiInfo.alienUpgradeIndex, UI_LoadAlienUpgrades );
     }
     else if( Q_stricmp( name, "LoadAlienBuilds" ) == 0 )
       UI_LoadAlienBuilds( );
     else if( Q_stricmp( name, "BuildAlienBuildable" ) == 0 )
     {
-      UI_ExecuteSelection( uiInfo.alienBuildList, uiInfo.alienBuildCount, uiInfo.alienBuildIndex );
+      UI_ExecuteSelection( uiInfo.alienBuildList, &uiInfo.alienBuildCount,
+                           uiInfo.alienBuildIndex, UI_LoadAlienBuilds );
     }
     else if( Q_stricmp( name, "LoadHumanBuilds" ) == 0 )
       UI_LoadHumanBuilds( );
     else if( Q_stricmp( name, "BuildHumanBuildable" ) == 0 )
     {
-      UI_ExecuteSelection( uiInfo.humanBuildList, uiInfo.humanBuildCount, uiInfo.humanBuildIndex );
+      UI_ExecuteSelection( uiInfo.humanBuildList, &uiInfo.humanBuildCount,
+                           uiInfo.humanBuildIndex, UI_LoadHumanBuilds );
     }
     else if( Q_stricmp( name, "Say" ) == 0 )
     {

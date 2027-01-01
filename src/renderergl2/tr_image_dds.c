@@ -459,6 +459,23 @@ static qboolean R_DDSFormat(const char *filename, const ddsHeader_t *ddsHeader,
 	return qtrue;
 }
 
+// Only RGB contributes to the probe. In little-endian binary16 all finite,
+// nonnegative values are below +Inf (0x7c00), except signed zero (0x8000).
+static qboolean R_ValidProbeRadiance(const byte *data, int length)
+{
+	int i, channel;
+	for (i = 0; i < length; i += 8)
+	{
+		for (channel = 0; channel < 6; channel += 2)
+		{
+			int bits = data[i + channel] | (data[i + channel + 1] << 8);
+			if (bits >= 0x7c00 && bits != 0x8000)
+				return qfalse;
+		}
+	}
+	return qtrue;
+}
+
 // DDS stores all levels of +X first, then -X, +Y, -Y, +Z, -Z, just like
 // Upload32. Validate that exact layout before passing any face to OpenGL.
 static image_t *R_UploadCubemapDDS(const char *filename, byte *data, int length)
@@ -468,7 +485,7 @@ static image_t *R_UploadCubemapDDS(const char *filename, byte *data, int length)
 	imgFlags_t flags = IMGFLAG_CLAMPTOEDGE | IMGFLAG_NOLIGHTSCALE | IMGFLAG_CUBEMAP;
 	GLenum format;
 	GLint maxSide;
-	int side, size, levels, fullLevels;
+	int side, size, levels, fullLevels, payloadSize;
 	image_t *image;
 
 	if (length < 4 + (int)sizeof(*header) || memcmp(data, "DDS ", 4))
@@ -525,6 +542,7 @@ static image_t *R_UploadCubemapDDS(const char *filename, byte *data, int length)
 	else if (!r_ext_compressed_textures->integer || !R_DDSFormat(filename, header, dx10, &format))
 		return NULL;
 
+	payloadSize = length;
 	for (size = side; size; size >>= 1)
 	{
 		int bytes = R_CalculateMipSize(size, size, format);
@@ -534,7 +552,7 @@ static image_t *R_UploadCubemapDDS(const char *filename, byte *data, int length)
 		if (levels == 1)
 			break;
 	}
-	if (length != 0)
+	if (length != 0 || (format == GL_RGBA16F && !R_ValidProbeRadiance(data, payloadSize)))
 		return NULL;
 
 	// The engine's legacy RGBA8 exporter writes only the top level. Let

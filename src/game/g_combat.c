@@ -1093,7 +1093,8 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
     client->damage_blood += take;
     client->damage_knockback += knockback;
 
-    if( dir )
+    // Falling supplies a vertical impulse, but has no attacker to point at.
+    if( dir && mod != MOD_FALLING && !VectorCompare( dir, vec3_origin ) )
     {
       VectorCopy ( dir, client->damage_from );
       client->damage_fromWorld = qfalse;

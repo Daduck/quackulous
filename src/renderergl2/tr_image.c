@@ -2121,8 +2121,20 @@ done:
 			qglTextureParameteri(image->texnum, textureTarget, GL_TEXTURE_MAX_ANISOTROPY_EXT,
 			(GLint)Com_Clamp(1, glConfig.maxAnisotropy, r_ext_max_anisotropy->integer));
 
-		qglTextureParameterf(image->texnum, textureTarget, GL_TEXTURE_MIN_FILTER, gl_filter_min);
-		qglTextureParameterf(image->texnum, textureTarget, GL_TEXTURE_MAG_FILTER, gl_filter_max);
+		// In a prefiltered HDR probe each mip is a different roughness.
+		// Even an explicit shader LOD cannot select them with GL_LINEAR.
+		if (cubemap && picFormat == GL_RGBA16F)
+		{
+			qglTextureParameterf(image->texnum, textureTarget, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+			qglTextureParameterf(image->texnum, textureTarget, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			if (gl_filter_min != GL_LINEAR_MIPMAP_LINEAR)
+				ri.Printf(PRINT_ALL, "Using trilinear roughness mips for HDR cubemap %s\n", image->imgName);
+		}
+		else
+		{
+			qglTextureParameterf(image->texnum, textureTarget, GL_TEXTURE_MIN_FILTER, gl_filter_min);
+			qglTextureParameterf(image->texnum, textureTarget, GL_TEXTURE_MAG_FILTER, gl_filter_max);
+		}
 	}
 	else
 	{

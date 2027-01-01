@@ -27,13 +27,6 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #define	LL(x) x=LittleLong(x)
 
-// 3x4 identity matrix
-static float identityMatrix[12] = {
-	1, 0, 0, 0,
-	0, 1, 0, 0,
-	0, 0, 1, 0
-};
-
 static qboolean IQM_CheckRange( iqmHeader_t *header, int offset,
 				int count,int size ) {
 	// return true if the range specified by offset, count and size
@@ -43,45 +36,10 @@ static qboolean IQM_CheckRange( iqmHeader_t *header, int offset,
 		 offset > header->filesize ||
 		 (unsigned)count > (header->filesize - offset) / size );
 }
-// "multiply" 3x4 matrices, these are assumed to be the top 3 rows
-// of a 4x4 matrix with the last row = (0 0 0 1)
-static void Matrix34Multiply( float *a, float *b, float *out ) {
-	out[ 0] = a[0] * b[0] + a[1] * b[4] + a[ 2] * b[ 8];
-	out[ 1] = a[0] * b[1] + a[1] * b[5] + a[ 2] * b[ 9];
-	out[ 2] = a[0] * b[2] + a[1] * b[6] + a[ 2] * b[10];
-	out[ 3] = a[0] * b[3] + a[1] * b[7] + a[ 2] * b[11] + a[ 3];
-	out[ 4] = a[4] * b[0] + a[5] * b[4] + a[ 6] * b[ 8];
-	out[ 5] = a[4] * b[1] + a[5] * b[5] + a[ 6] * b[ 9];
-	out[ 6] = a[4] * b[2] + a[5] * b[6] + a[ 6] * b[10];
-	out[ 7] = a[4] * b[3] + a[5] * b[7] + a[ 6] * b[11] + a[ 7];
-	out[ 8] = a[8] * b[0] + a[9] * b[4] + a[10] * b[ 8];
-	out[ 9] = a[8] * b[1] + a[9] * b[5] + a[10] * b[ 9];
-	out[10] = a[8] * b[2] + a[9] * b[6] + a[10] * b[10];
-	out[11] = a[8] * b[3] + a[9] * b[7] + a[10] * b[11] + a[11];
-}
 #include "../renderercommon/iqm_animation.h"
+#include "../renderercommon/iqm_bounds.h"
 
-static void Matrix34Invert( float *inMat, float *outMat )
-{
-	vec3_t trans;
-	float invSqrLen, *v;
-
-	outMat[ 0] = inMat[ 0]; outMat[ 1] = inMat[ 4]; outMat[ 2] = inMat[ 8];
-	outMat[ 4] = inMat[ 1]; outMat[ 5] = inMat[ 5]; outMat[ 6] = inMat[ 9];
-	outMat[ 8] = inMat[ 2]; outMat[ 9] = inMat[ 6]; outMat[10] = inMat[10];
-
-	v = outMat + 0; invSqrLen = 1.0f / DotProduct(v, v); VectorScale(v, invSqrLen, v);
-	v = outMat + 4; invSqrLen = 1.0f / DotProduct(v, v); VectorScale(v, invSqrLen, v);
-	v = outMat + 8; invSqrLen = 1.0f / DotProduct(v, v); VectorScale(v, invSqrLen, v);
-
-	trans[0] = inMat[ 3];
-	trans[1] = inMat[ 7];
-	trans[2] = inMat[11];
-
-	outMat[ 3] = -DotProduct(outMat + 0, trans);
-	outMat[ 7] = -DotProduct(outMat + 4, trans);
-	outMat[11] = -DotProduct(outMat + 8, trans);
-}
+#include "../renderercommon/iqm_validate.h"
 
 /*
 =================
@@ -98,11 +56,11 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	iqmJoint_t		*joint;
 	iqmPose_t		*pose;
 	iqmBounds_t		*bounds;
-	unsigned short		*framedata;
+	const unsigned short	*framedata;
 	char			*str;
 	int			i, j;
 	iqmTransform_t		*transform;
-	float			*mat, *matInv;
+	float			*mat, bind[IQM_MAX_JOINTS * 12], inverse[IQM_MAX_JOINTS * 12];
 	size_t			size, joint_names, batchBytes = 0, meshTriangles = 0;
 	iqmData_t		*iqmData;
 	srfIQModel_t		*surface;
@@ -225,6 +183,9 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			    vertexarray->size != 3 ) {
 				return qfalse;
 			}
+			if ( vertexarray->type == IQM_POSITION &&
+			     !IQM_ValidPositions( (const float *)((byte *)header + vertexarray->offset), n ) )
+				return qfalse;
 			break;
 		case IQM_TANGENT:
 			if( vertexarray->format != IQM_FLOAT ||
@@ -270,14 +231,18 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	}
 
 	// Check weighted joints before narrowing exporter-specific int indices to bytes.
-	if ( header->num_poses && weights ) {
-		if ( !indices )
+	if ( weights ) {
+		if ( header->num_poses && !indices )
 			return qfalse;
 		for ( i = 0; i < 4 * header->num_vertexes; i++ ) {
-			unsigned int index = blendIndexesType == IQM_INT ? ((const unsigned int *)indices)[i] : indices[i];
-			float weight = blendWeightsType == IQM_FLOAT ? ((const float *)weights)[i] : weights[i];
-			if ( !(weight >= 0.0f) || (weight > 0 && index >= header->num_joints) )
+			float weight = blendWeightsType == IQM_FLOAT ? ((const float *)weights)[i] : weights[i] / 255.0f;
+			if ( !IQM_ValidWeight( weight ) )
 				return qfalse;
+			if ( header->num_poses && weight > 0 ) {
+				unsigned int index = blendIndexesType == IQM_INT ? ((const unsigned int *)indices)[i] : indices[i];
+				if ( index >= header->num_joints )
+					return qfalse;
+			}
 		}
 	}
 
@@ -357,16 +322,10 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			LL( joint->scale[1] );
 			LL( joint->scale[2] );
 
-			// A singular bind transform has no inverse for skinning.
-			if ( !(fabsf( joint->scale[0] ) > 1e-8f) ||
-			     !(fabsf( joint->scale[1] ) > 1e-8f) ||
-			     !(fabsf( joint->scale[2] ) > 1e-8f) )
+			if ( joint->parent < -1 || joint->parent >= i ||
+			     joint->name >= header->num_text ||
+			     !IQM_BindJoint( joint, i, bind, inverse ) )
 				return qfalse;
-			if( joint->parent < -1 ||
-				joint->parent >= i ||
-				joint->name >= (int)header->num_text ) {
-				return qfalse;
-			}
 			joint_names += (int)strlen( (char *)header + header->ofs_text +
 						   joint->name ) + 1;
 		}
@@ -409,6 +368,8 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			LL( pose->channelscale[7] );
 			LL( pose->channelscale[8] );
 			LL( pose->channelscale[9] );
+			if ( !IQM_ValidChannels( pose ) )
+				return qfalse;
 		}
 	}
 
@@ -437,6 +398,10 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			LL(bounds->bbmax[0]);
 			LL(bounds->bbmax[1]);
 			LL(bounds->bbmax[2]);
+			LL(bounds->xyradius);
+			LL(bounds->radius);
+			if ( !IQM_ValidBounds( bounds ) )
+				return qfalse;
 
 			bounds++;
 		}
@@ -445,6 +410,8 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	// allocate the model and copy the data
 	size = (int)sizeof(iqmData_t);
 	size += header->num_meshes * (int)sizeof( srfIQModel_t );
+	if ( header->num_poses )
+		size += (header->num_poses + 1) * sizeof( iqmInfluenceBounds_t );
 	size += header->num_joints * 24 * (int)sizeof( float ); // bind and inverse bind
 	size += (size_t)header->num_poses * header->num_frames * sizeof( iqmTransform_t );
 	if(header->ofs_bounds)
@@ -470,6 +437,12 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	if ( size + batchBytes > (64u << 20) )
 		return qfalse;
 
+	framedata = (const unsigned short *)((byte *)header + header->ofs_frames);
+	if ( header->num_poses &&
+	     !IQM_ValidAnimation( (iqmPose_t *)((byte *)header + header->ofs_poses),
+	                          header->num_poses, header->num_frames, framedata, inverse ) )
+		return qfalse;
+
 	mod->type = MOD_IQM;
 	iqmData = (iqmData_t *)ri.Hunk_Alloc( (int)size, h_low );
 	mod->modelData = iqmData;
@@ -484,6 +457,10 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	iqmData->blendWeightsType = blendWeightsType;
 	iqmData->surfaces     = (srfIQModel_t *)(iqmData + 1);
 	iqmData->jointMats    = (float *) (iqmData->surfaces + iqmData->num_surfaces);
+	if ( header->num_poses ) {
+		iqmData->influenceBounds = (iqmInfluenceBounds_t *)iqmData->jointMats;
+		iqmData->jointMats = (float *)(iqmData->influenceBounds + header->num_poses + 1);
+	}
 	iqmData->inverseBind  = iqmData->jointMats + 12 * header->num_joints;
 	iqmData->poses        = (iqmTransform_t *)(iqmData->inverseBind + 12 * header->num_joints);
 	if(header->ofs_bounds)
@@ -516,46 +493,18 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	if ( header->num_poses == 0 )
 		iqmData->poses = NULL;
 
-	// calculate joint matrices and their inverses
-	mat = iqmData->jointMats;
-	matInv = iqmData->inverseBind;
-	joint = (iqmJoint_t *)((byte *)header + header->ofs_joints);
-	for( i = 0; i < header->num_joints; i++, joint++ ) {
-		float baseFrame[12], invBaseFrame[12];
-
-		IQM_NormalizeRotation( joint->rotate );
-		JointToMatrix( joint->rotate, joint->scale, joint->translate, baseFrame );
-		Matrix34Invert( baseFrame, invBaseFrame );
-
-		if ( joint->parent >= 0 )
-		{
-			Matrix34Multiply( iqmData->jointMats + 12 * joint->parent, baseFrame, mat );
-			mat += 12;
-			Matrix34Multiply( invBaseFrame, iqmData->inverseBind + 12 * joint->parent, matInv );
-			matInv += 12;
-		}
-		else
-		{
-			Com_Memcpy( mat, baseFrame,    (int)sizeof(baseFrame)    );
-			mat += 12;
-			Com_Memcpy( matInv, invBaseFrame, (int)sizeof(invBaseFrame) );
-			matInv += 12;
-		}
+	if ( header->num_joints ) {
+		Com_Memcpy( iqmData->jointMats, bind, 12 * header->num_joints * sizeof(float) );
+		Com_Memcpy( iqmData->inverseBind, inverse, 12 * header->num_joints * sizeof(float) );
 	}
 
 	// Keep local channels until the two animation frames have been blended.
-	framedata = (unsigned short *)((byte *)header + header->ofs_frames);
 	transform = iqmData->poses;
 	for( i = 0; i < header->num_frames && header->num_poses; i++ ) {
 		pose = (iqmPose_t *)((byte *)header + header->ofs_poses);
 		for( j = 0; j < header->num_poses; j++, pose++, transform++ ) {
 			float values[10];
-			int k;
-			for ( k = 0; k < 10; k++ ) {
-				values[k] = pose->channeloffset[k];
-				if ( pose->mask & (1u << k) )
-					values[k] += *framedata++ * pose->channelscale[k];
-			}
+			framedata = IQM_DecodeChannels( pose, framedata, values );
 			VectorCopy( values, transform->translate );
 			Com_Memcpy( transform->rotate, values + 3, sizeof(transform->rotate) );
 			IQM_NormalizeRotation( transform->rotate );
@@ -645,6 +594,9 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		}
 	}
 
+	if ( header->num_poses )
+		IQM_BuildInfluenceBounds( iqmData );
+
 	// copy joint parents
 	joint = (iqmJoint_t *)((byte *)header + header->ofs_joints);
 	for( i = 0; i < header->num_joints; i++, joint++ ) {
@@ -700,26 +652,13 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 R_CullIQM
 =============
 */
-static int R_CullIQM( iqmData_t *data, trRefEntity_t *ent ) {
-	vec3_t		bounds[2];
-	vec_t		*oldBounds, *newBounds;
-	int		i;
-
-	// An interpolated rotation can sweep outside both endpoint boxes.
-	if ( !data->bounds || ( data->num_poses && ent->e.oldframe != ent->e.frame &&
-	     ent->e.backlerp != 0.0f && ent->e.backlerp != 1.0f ) ) {
+static int R_CullIQM( iqmData_t *data, trRefEntity_t *ent, vec3_t bounds[2] ) {
+	if ( !IQM_ModelBounds( data, ent->e.frame, ent->e.oldframe, ent->e.backlerp, bounds ) ) {
+		// Keep the legacy fog fallback for models without usable bounds.
+		VectorSet( bounds[0], -8, -8, -8 );
+		VectorSet( bounds[1], 8, 8, 8 );
 		tr.pc.c_box_cull_md3_clip++;
 		return CULL_CLIP;
-	}
-
-	// compute bounds pointers
-	oldBounds = data->bounds + 6*ent->e.oldframe;
-	newBounds = data->bounds + 6*ent->e.frame;
-
-	// calculate a bounding box in the current coordinate system
-	for (i = 0 ; i < 3 ; i++) {
-		bounds[0][i] = oldBounds[i] < newBounds[i] ? oldBounds[i] : newBounds[i];
-		bounds[1][i] = oldBounds[i+3] > newBounds[i+3] ? oldBounds[i+3] : newBounds[i+3];
 	}
 
 	switch ( R_CullLocalBox( bounds ) )
@@ -743,39 +682,19 @@ R_ComputeIQMFogNum
 
 =================
 */
-int R_ComputeIQMFogNum( iqmData_t *data, trRefEntity_t *ent ) {
-	int			i, j;
-	fog_t			*fog;
-	const vec_t		*bounds;
-	const vec_t		defaultBounds[6] = { -8, -8, -8, 8, 8, 8 };
-	vec3_t			diag, center;
-	vec3_t			localOrigin;
-	vec_t			radius;
+static int R_ComputeIQMFogNum( trRefEntity_t *ent, vec3_t bounds[2] ) {
+	int i, j;
+	vec3_t world[2];
 
-	if ( tr.refdef.rdflags & RDF_NOWORLDMODEL ) {
+	if ( tr.refdef.rdflags & RDF_NOWORLDMODEL )
 		return 0;
-	}
 
-	// FIXME: non-normalized axis issues
-	if (data->bounds) {
-		bounds = data->bounds + 6*ent->e.frame;
-	} else {
-		bounds = defaultBounds;
-	}
-	VectorSubtract( bounds+3, bounds, diag );
-	VectorMA( bounds, 0.5f, diag, center );
-	VectorAdd( ent->e.origin, center, localOrigin );
-	radius = 0.5f * VectorLength( diag );
-
+	IQM_WorldBounds( &ent->e, bounds, world );
 	for ( i = 1 ; i < tr.world->numfogs ; i++ ) {
-		fog = &tr.world->fogs[i];
+		fog_t *fog = &tr.world->fogs[i];
 		for ( j = 0 ; j < 3 ; j++ ) {
-			if ( localOrigin[j] - radius >= fog->bounds[1][j] ) {
+			if ( world[0][j] >= fog->bounds[1][j] || world[1][j] <= fog->bounds[0][j] )
 				break;
-			}
-			if ( localOrigin[j] + radius <= fog->bounds[0][j] ) {
-				break;
-			}
 		}
 		if ( j == 3 ) {
 			return i;
@@ -798,6 +717,7 @@ void R_AddIQMSurfaces( trRefEntity_t *ent ) {
 	int			i, j;
 	qboolean		personalModel;
 	int			cull;
+	vec3_t			bounds[2];
 	int			fogNum;
 	shader_t		*shader;
 	skin_t			*skin;
@@ -833,10 +753,9 @@ void R_AddIQMSurfaces( trRefEntity_t *ent ) {
 	}
 
 	//
-	// cull the entire model if merged bounding box of both frames
-	// is outside the view frustum.
+	// Cull using the current pose in model space.
 	//
-	cull = R_CullIQM ( data, ent );
+	cull = R_CullIQM( data, ent, bounds );
 	if ( cull == CULL_OUT ) {
 		return;
 	}
@@ -851,7 +770,7 @@ void R_AddIQMSurfaces( trRefEntity_t *ent ) {
 	//
 	// see if we are in a fog volume
 	//
-	fogNum = R_ComputeIQMFogNum( data, ent );
+	fogNum = R_ComputeIQMFogNum( ent, bounds );
 
 	for ( i = 0 ; i < data->num_surfaces ; i++ ) {
 		if(ent->e.customShader)

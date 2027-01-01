@@ -192,6 +192,7 @@ vmCvar_t  cg_disableCommandDialogs;
 vmCvar_t  cg_disableScannerPlane;
 vmCvar_t  cg_tutorial;
 vmCvar_t  cg_hitMarker;
+vmCvar_t  cg_damageIndicator;
 vmCvar_t  cg_drawKillFeed;
 vmCvar_t  cg_drawMatchBar;
 
@@ -315,6 +316,7 @@ static cvarTable_t cvarTable[ ] =
   { &cg_disableScannerPlane, "cg_disableScannerPlane", "0", CVAR_ARCHIVE },
   { &cg_tutorial, "cg_tutorial", "1", CVAR_ARCHIVE },
   { &cg_hitMarker, "cg_hitMarker", "1", CVAR_ARCHIVE },
+  { &cg_damageIndicator, "cg_damageIndicator", "1", CVAR_ARCHIVE },
   { &cg_drawKillFeed, "cg_drawKillFeed", "1", CVAR_ARCHIVE },
   { &cg_drawMatchBar, "cg_drawMatchBar", "1", CVAR_ARCHIVE },
   { &cg_hudFiles, "cg_hudFiles", "ui/hud.txt", CVAR_ARCHIVE},
@@ -422,6 +424,8 @@ static void CG_SetUIVars( void )
   strcat( carriageCvar, "$" );
 
   trap_Cvar_Set( "ui_carriage", carriageCvar );
+  trap_Cvar_Set( "ui_currentClass", va( "%d %d", cg.snap->ps.stats[ STAT_CLASS ],
+                                      cg.snap->ps.persistant[ PERS_CREDIT ] ) );
 
   trap_Cvar_Set( "ui_stages", va( "%d %d", cgs.alienStage, cgs.humanStage ) );
 }
@@ -1765,6 +1769,7 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum )
   cgs.media.whiteShader     = trap_R_RegisterShader( "white" );
   cgs.media.charsetShader   = trap_R_RegisterShader( "gfx/2d/bigchars" );
   cgs.media.outlineShader   = trap_R_RegisterShader( "outline" );
+  cgs.media.damageArcShader = trap_R_RegisterShaderNoMip( "gfx/2d/damage-arcs.png" );
 
   // load overrides
   BG_InitClassConfigs( );

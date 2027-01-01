@@ -23,6 +23,30 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
 // Shared by the GL1 and GL2 IQM loaders and CPU skinning paths.
+// 3x4 identity matrix
+static float identityMatrix[12] = {
+	1, 0, 0, 0,
+	0, 1, 0, 0,
+	0, 0, 1, 0
+};
+
+// "multiply" 3x4 matrices, these are assumed to be the top 3 rows
+// of a 4x4 matrix with the last row = (0 0 0 1)
+static void Matrix34Multiply( float *a, float *b, float *out ) {
+	out[ 0] = a[0] * b[0] + a[1] * b[4] + a[ 2] * b[ 8];
+	out[ 1] = a[0] * b[1] + a[1] * b[5] + a[ 2] * b[ 9];
+	out[ 2] = a[0] * b[2] + a[1] * b[6] + a[ 2] * b[10];
+	out[ 3] = a[0] * b[3] + a[1] * b[7] + a[ 2] * b[11] + a[ 3];
+	out[ 4] = a[4] * b[0] + a[5] * b[4] + a[ 6] * b[ 8];
+	out[ 5] = a[4] * b[1] + a[5] * b[5] + a[ 6] * b[ 9];
+	out[ 6] = a[4] * b[2] + a[5] * b[6] + a[ 6] * b[10];
+	out[ 7] = a[4] * b[3] + a[5] * b[7] + a[ 6] * b[11] + a[ 7];
+	out[ 8] = a[8] * b[0] + a[9] * b[4] + a[10] * b[ 8];
+	out[ 9] = a[8] * b[1] + a[9] * b[5] + a[10] * b[ 9];
+	out[10] = a[8] * b[2] + a[9] * b[6] + a[10] * b[10];
+	out[11] = a[8] * b[3] + a[9] * b[7] + a[10] * b[11] + a[11];
+}
+
 static void IQM_NormalizeRotation( vec4_t q ) {
 	float len2 = DotProduct( q, q ) + q[3] * q[3];
 	if ( len2 > 1e-12f ) {
@@ -35,7 +59,7 @@ static void IQM_NormalizeRotation( vec4_t q ) {
 	}
 }
 
-static void JointToMatrix( vec4_t rot, vec3_t scale, vec3_t trans,
+static void JointToMatrix( const vec4_t rot, const vec3_t scale, const vec3_t trans,
 			   float *mat ) {
 	float xx = 2.0f * rot[0] * rot[0];
 	float yy = 2.0f * rot[1] * rot[1];
@@ -89,6 +113,11 @@ static void IQM_Blend( const iqmTransform_t *a, const iqmTransform_t *b,
 static void ComputeJointMats( iqmData_t *data, int frame, int oldframe,
                               float backlerp, float *mat ) {
 	int i;
+	// Keep callers inside the interpolation interval checked at load time.
+	if ( !(backlerp >= 0.0f) )
+		backlerp = 0.0f;
+	else if ( backlerp > 1.0f )
+		backlerp = 1.0f;
 	if ( !data->num_poses ) {
 		Com_Memcpy( mat, data->jointMats, data->num_joints * 12 * sizeof(float) );
 		return;

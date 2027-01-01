@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import cos, radians, sin
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -34,7 +35,30 @@ def draw_ticks(d: ImageDraw.ImageDraw, gap: int, length: int, width: int, color=
     d.rectangle((C - hw, C + gap, C + hw, C + gap + length), fill=color)
 
 
+def generate_damage_arcs() -> None:
+    """4x4 atlas, clockwise from twelve o'clock. One HUD quad per hit."""
+    atlas = Image.new("RGBA", (4 * FINAL, 4 * FINAL))
+    for sector in range(16):
+        tile, draw = new_canvas()
+        angle = radians(22.5 * sector)
+
+        def point(offset: int, radius: float) -> tuple[float, float]:
+            a = angle + radians(offset)
+            return C + radius * sin(a), C - radius * cos(a)
+
+        # Taper both ends. A small inward tick marks the precise bearing.
+        rim = [point(i, 221) for i in range(-32, 33)]
+        inner = [point(i, 221 - 24 * (1 - (i / 32) ** 2)) for i in range(32, -33, -1)]
+        for shape in (rim + inner, [point(-4, 187), point(0, 169), point(4, 187)]):
+            draw.polygon(shape, fill="white", outline=(0, 0, 0, 190), width=3)
+        atlas.paste(tile.resize((FINAL, FINAL), Image.Resampling.LANCZOS),
+                    ((sector % 4) * FINAL, (sector // 4) * FINAL))
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    atlas.save(OUT_DIR / "damage-arcs.png")
+
+
 def main() -> None:
+    generate_damage_arcs()
     # rifle: classic precision tactical cross + center dot
     im, d = new_canvas()
     draw_ticks(d, 26, 62, 10)
@@ -96,7 +120,7 @@ def main() -> None:
     draw_dot(d, 9)
     save_crosshair(im, "crosshair-alien")
 
-    print(f"Generated 9 crisp {FINAL}x{FINAL} crosshairs in {OUT_DIR}")
+    print(f"Generated damage arcs and 9 crisp {FINAL}x{FINAL} crosshairs in {OUT_DIR}")
 
 
 if __name__ == "__main__":

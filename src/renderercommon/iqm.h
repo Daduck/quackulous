@@ -33,6 +33,11 @@ typedef struct {
     float translate[3], rotate[4], scale[3];
 } iqmTransform_t;
 
+// Bind positions scaled by the sum of their weights (homogeneous w).
+typedef struct {
+    float mins[4], maxs[4];
+} iqmInfluenceBounds_t;
+
 // Renderer batches preserve triangle order. Small meshes reference the source
 // arrays directly. Large meshes use local indices and a source vertex lookup.
 typedef struct iqmBatch_s {

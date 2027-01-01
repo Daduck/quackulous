@@ -1635,6 +1635,12 @@ static void Menus_Close( menuDef_t *menu )
 {
   if( menu != NULL )
   {
+    if( itemCapture && itemCapture->parent == menu )
+    {
+      itemCapture = NULL;
+      UI_RemoveCaptureFunc( );
+    }
+    lastClickedList = NULL;
     Menu_RunCloseScript( menu );
     menu->window.flags &= ~( WINDOW_VISIBLE | WINDOW_HASFOCUS );
 
@@ -1656,6 +1662,11 @@ qboolean Menus_CloseComboBox( void )
   if( !g_comboBoxItem )
     return qfalse;
 
+  if( itemCapture == g_comboBoxItem )
+  {
+    itemCapture = NULL;
+    UI_RemoveCaptureFunc( );
+  }
   g_comboBoxItem = NULL;
   return qtrue;
 }
@@ -2793,10 +2804,19 @@ int Item_Slider_OverSlider( itemDef_t *item, float x, float y )
   return 0;
 }
 
+static qboolean Item_ListBox_HasScrollbar( itemDef_t *item )
+{
+  return item->type == ITEM_TYPE_LISTBOX && !item->typeData.list->noscrollbar &&
+         Item_ListBox_MaxScroll( item ) > 0;
+}
+
 int Item_ListBox_OverLB( itemDef_t *item, float x, float y )
 {
   rectDef_t r;
   int thumbstart;
+
+  if( !Item_ListBox_HasScrollbar( item ) )
+    return 0;
 
   r.x = SCROLLBAR_SLIDER_X( item );
   r.y = SCROLLBAR_Y( item );
@@ -2849,6 +2869,8 @@ void Item_ListBox_MouseEnter( itemDef_t *item, float x, float y )
     r.x = SCROLLBAR_X( item );
     r.y = SCROLLBAR_Y( item );
     r.w = SCROLLBAR_W( item );
+    if( !Item_ListBox_HasScrollbar( item ) )
+      r.w += SCROLLBAR_ARROW_WIDTH;
     r.h = listPtr->elementHeight *
       MIN( Item_ListBox_NumItemsForItemHeight( item ), total );
 
@@ -2968,6 +2990,12 @@ qboolean Item_OwnerDraw_HandleKey( itemDef_t *item, int key )
   return qfalse;
 }
 
+void Menu_InvalidateFeederClick( int feeder, int row )
+{
+  if( lastClickedList && lastClickedList->feederID == feeder && lastClickedRow == row )
+    lastClickedList = NULL;
+}
+
 qboolean Item_ListBox_HandleKey( itemDef_t *item, int key, qboolean down, qboolean force )
 {
   listBoxDef_t *listPtr = item->typeData.list;
@@ -2990,8 +3018,9 @@ qboolean Item_ListBox_HandleKey( itemDef_t *item, int key, qboolean down, qboole
       case K_MOUSE2:
         // The visible rows may have scrolled beneath a stationary pointer.
         Item_ListBox_MouseEnter( item, DC->cursorx, DC->cursory );
-        if( itemCapture == item || listPtr->cursorPos < 0 ||
-            ( item->window.flags & ( WINDOW_LB_PGUP | WINDOW_LB_PGDN ) ) )
+        if( listPtr->cursorPos < 0 || listPtr->cursorPos >= count ||
+            ( item->window.flags & ( WINDOW_LB_UPARROW | WINDOW_LB_DOWNARROW |
+                                     WINDOW_LB_THUMB | WINDOW_LB_PGUP | WINDOW_LB_PGDN ) ) )
           lastClickedList = NULL;
         if( item->window.flags & WINDOW_LB_UPARROW )
           Item_ListBox_SetStartPos( item, listPtr->startPos - 1 );
@@ -3009,7 +3038,7 @@ qboolean Item_ListBox_HandleKey( itemDef_t *item, int key, qboolean down, qboole
           qboolean runDoubleClick = qfalse;
 
           // Mouse isn't over an item
-          if( listPtr->cursorPos < 0 || listPtr->cursorPos >= count )
+          if( listPtr->notselectable || listPtr->cursorPos < 0 || listPtr->cursorPos >= count )
             break;
 
           if( item->cursorPos != listPtr->cursorPos )
@@ -3051,8 +3080,17 @@ qboolean Item_ListBox_HandleKey( itemDef_t *item, int key, qboolean down, qboole
 
       case K_ENTER:
       case K_KP_ENTER:
-        if( !listPtr->doubleClick || item->cursorPos < 0 || item->cursorPos >= count )
+        if( listPtr->notselectable || !listPtr->doubleClick ||
+            item->cursorPos < 0 || item->cursorPos >= count )
           return qfalse;
+        // Scrolling does not change the selection. Reveal it before committing.
+        if( item->cursorPos < listPtr->startPos || item->cursorPos >= listPtr->endPos )
+        {
+          Item_ListBox_SetStartPos( item, item->cursorPos );
+          return qtrue;
+        }
+        if( g_comboBoxItem == item )
+          g_comboBoxItem = NULL;
         Item_RunScript( item, listPtr->doubleClick );
         break;
 
@@ -3109,7 +3147,7 @@ qboolean Item_ComboBox_HandleKey( itemDef_t *item, int key, qboolean down, qbool
     result = Item_ListBox_HandleKey( item, key, down, force );
     Item_ComboBox_MaybeUnCastFromListBox( item, cast );
 
-    if( !result || key == K_ENTER || key == K_KP_ENTER )
+    if( !result )
       g_comboBoxItem = NULL;
     if( key == K_ESCAPE )
       return qtrue;
@@ -3555,6 +3593,8 @@ static void _Scroll_ListBox_ThumbFunc( scrollInfo_t *si )
     r.h = si->item->window.rect.h - ( SCROLLBAR_ARROW_HEIGHT * 2 ) - 2;
     max = Item_ListBox_MaxScroll( si->item );
     //
+    if( r.h <= SCROLLBAR_ARROW_HEIGHT )
+      return;
     pos = ( DC->cursory - r.y - SCROLLBAR_ARROW_HEIGHT / 2 ) * max / ( r.h - SCROLLBAR_ARROW_HEIGHT );
 
     if( pos < 0 )
@@ -3853,6 +3893,9 @@ void Menus_Activate( menuDef_t *menu )
       itemDef_t item;
       item.parent = menu;
       Item_RunScript( &item, menu->onOpen );
+      // An empty evolution list closes the menu from its onOpen script.
+      if( !( menu->window.flags & WINDOW_VISIBLE ) )
+        return;
     }
 
     if( menu->soundName && *menu->soundName )
@@ -4079,6 +4122,9 @@ void Menu_HandleKey( menuDef_t *menu, int key, qboolean down )
       ( ( item->cvarFlags & ( CVAR_ENABLE | CVAR_DISABLE ) ) && !Item_EnableShowViaCvar( item, CVAR_ENABLE ) ) ||
       ( ( item->cvarFlags & ( CVAR_SHOW | CVAR_HIDE ) ) && !Item_EnableShowViaCvar( item, CVAR_SHOW ) ) ) )
     item = NULL;
+
+  if( down && item != lastClickedList )
+    lastClickedList = NULL;
 
   if( item != NULL )
   {
@@ -5619,9 +5665,7 @@ void Item_ListBox_Paint( itemDef_t *item )
   float         size;
   int           i;
   listBoxDef_t  *listPtr = item->typeData.list;
-  int           count = DC->feederCount( item->feederID );
-  qboolean      scrollbar = !listPtr->noscrollbar &&
-                            count > Item_ListBox_NumItemsForItemHeight( item );
+  qboolean      scrollbar = Item_ListBox_HasScrollbar( item );
 
   if( scrollbar )
   {

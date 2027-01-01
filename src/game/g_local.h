@@ -451,6 +451,7 @@ struct gclient_s
 
   // AI Bot navigation state
   int                 botState;
+  int                 guardTarget;
   int                 currentGoalNode;
   int                 currentPath[ NAV_PATH_MAX_NODES ];
   int                 pathLength;
@@ -556,6 +557,7 @@ typedef struct
   botTeamMode_t order;
   int           orderExpires;
   int           nextOrderTime;
+  int           coreMissingSince;
   botTeamMode_t lastMode;
   botTeamMode_t lastOrder;
   qboolean      lastAlert;

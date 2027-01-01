@@ -36,13 +36,12 @@ CG_DamageFeedback
 */
 void CG_DamageFeedback( int yawByte, int pitchByte, int damage )
 {
-  float   left, front, up;
+  float   left, front;
   float   kick;
   int     health;
   float   scale;
   vec3_t  dir;
   vec3_t  angles;
-  float   dist;
   float   yaw, pitch;
 
   // show the attacking player's head and name in corner
@@ -67,16 +66,15 @@ void CG_DamageFeedback( int yawByte, int pitchByte, int damage )
   // if yaw and pitch are both 255, make the damage always centered (falling, etc)
   if( yawByte == 255 && pitchByte == 255 )
   {
-    cg.damageX = 0;
-    cg.damageY = 0;
+    VectorClear( cg.damageDirection );
     cg.v_dmg_roll = 0;
     cg.v_dmg_pitch = -kick;
   }
   else
   {
-    // positional
-    pitch = pitchByte / 255.0 * 360;
-    yaw = yawByte / 255.0 * 360;
+    // P_DamageFeedback encodes a full turn in 256 steps.
+    pitch = pitchByte * ( 360.0f / 256.0f );
+    yaw = yawByte * ( 360.0f / 256.0f );
 
     angles[ PITCH ] = pitch;
     angles[ YAW ] = yaw;
@@ -87,45 +85,12 @@ void CG_DamageFeedback( int yawByte, int pitchByte, int damage )
 
     front = DotProduct( dir, cg.refdef.viewaxis[ 0 ] );
     left = DotProduct( dir, cg.refdef.viewaxis[ 1 ] );
-    up = DotProduct( dir, cg.refdef.viewaxis[ 2 ] );
-
-    dir[ 0 ] = front;
-    dir[ 1 ] = left;
-    dir[ 2 ] = 0;
-    dist = VectorLength( dir );
-
-    if( dist < 0.1f )
-      dist = 0.1f;
+    VectorCopy( dir, cg.damageDirection );
 
     cg.v_dmg_roll = kick * left;
-
     cg.v_dmg_pitch = -kick * front;
-
-    if( front <= 0.1 )
-      front = 0.1f;
-
-    cg.damageX = -left / front;
-    cg.damageY = up / dist;
   }
 
-  // clamp the position
-  if( cg.damageX > 1.0 )
-    cg.damageX = 1.0;
-
-  if( cg.damageX < - 1.0 )
-    cg.damageX = -1.0;
-
-  if( cg.damageY > 1.0 )
-    cg.damageY = 1.0;
-
-  if( cg.damageY < - 1.0 )
-    cg.damageY = -1.0;
-
-  // don't let the screen flashes vary as much
-  if( kick > 10 )
-    kick = 10;
-
-  cg.damageValue = kick;
   cg.v_dmg_time = cg.time + DAMAGE_TIME;
   cg.damageTime = cg.snap->serverTime;
 }
@@ -326,6 +291,7 @@ void CG_TransitionPlayerState( playerState_t *ps, playerState_t *ops )
   // changed team
   if( ps->stats[ STAT_TEAM ] != ops->stats[ STAT_TEAM ] )
   {
+    CG_ResetCombatFeedback( );
     cg.lastHealthCross = 0;
     cg.chargeMeterAlpha = 0.0f;
   }

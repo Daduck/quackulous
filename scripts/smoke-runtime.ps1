@@ -19,6 +19,7 @@ $requiredFiles = @(
   (Join-Path $RuntimeRoot "base\cgame$Arch.dll"),
   (Join-Path $RuntimeRoot "base\game$Arch.dll"),
   (Join-Path $RuntimeRoot "base\ui$Arch.dll"),
+  (Join-Path $RuntimeRoot "base\gfx\2d\damage-arcs.png"),
   (Join-Path $RuntimeRoot "base\ui\main.menu"),
   (Join-Path $RuntimeRoot "base\ui\joinserver.menu"),
   (Join-Path $RuntimeRoot "base\ui\createserver.menu"),

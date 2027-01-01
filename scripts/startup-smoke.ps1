@@ -82,7 +82,7 @@ if ($TestLighting) {
     "+set", "r_deluxeMapping", "1", "+set", "r_mergeLightmaps", "0",
     "+set", "r_hdr", "1", "+set", "r_ext_compressed_textures", "0",
     "+set", "r_cubeMapping", "1", "+set", "r_cubemapSize", "16",
-    "+set", "r_depthPrepass", "0",
+    "+set", "r_depthPrepass", "0", "+set", "r_textureMode", "GL_LINEAR",
     "+set", "r_dynamiclight", "1", "+set", "r_vertexLight", "0"
   )
 }
@@ -251,8 +251,12 @@ if ($Renderer -eq "opengl2") {
 if ($TestLighting) {
   $requiredPatterns += @(
     'Loaded 26 deluxemap sidecars for tremor',
+    'Using trilinear roughness mips for HDR cubemap cubemaps/tremor/000\.dds',
     'Loaded HDR cubemap cubemaps/tremor/000\.dds \(16x16, 5 mips\)',
-    'Rejected cubemap cubemaps/tremor/001\.dds, rendering in engine'
+    'Rejected cubemap cubemaps/tremor/001\.dds, rendering in engine',
+    'Rejected cubemap cubemaps/tremor/002\.dds, rendering in engine',
+    'Rejected cubemap cubemaps/tremor/003\.dds, rendering in engine',
+    'Rejected cubemap cubemaps/tremor/004\.dds, rendering in engine'
   )
   if ($TestIQM) {
     if (Test-Path -LiteralPath (Join-Path $runtimeRootPath "base\gfx\flame\atlas.tga")) {

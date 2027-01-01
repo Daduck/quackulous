@@ -79,9 +79,24 @@ ctest --preset windows-msvc-debug-smoke
 
 Run all tests with `ctest --test-dir build/windows-msvc -C Debug --output-on-failure`. Substitute `Release` after a Release build. Add `-LE interactive` for the headless subset. The interactive tests use isolated home directories and cover native startup, GL1 and GL2, display modes, audio, bots and a client/server handshake. The model and lighting tests generate their own IQM and MD3 meshes, particle definition, direction maps and HDR probes.
 
+For focused checks, use a native build with stock Tremor installed. Each game test creates its own profile in the stage's `testhome` directory. Run them one at a time. The equipment test invokes the shipped menu actions from temporary menu copies. The combat test checks the red arc in saved images with the crosshair disabled. Both accept `-Renderer opengl1` or `-Renderer opengl2` and `-Ultrawide` (1720 x 720). The equipment test also accepts `-UHD` (3840 x 2160) in place of `-Ultrawide`.
+
+```powershell
+$stage = 'build/windows-msvc/stage/Release'
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/equipment-menu-smoke.ps1 -RuntimeRoot $stage
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/combat-feedback-smoke.ps1 -RuntimeRoot $stage -Ultrawide
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bot-recovery-smoke.ps1 -RuntimeRoot $stage
+```
+
+The recovery test uses two alien builders by default. Add `-HumanTimeout` to destroy the Reactor and check that a human bot guards a spawn, then attacks again when nobody rebuilds.
+
+For CPU checks, `python scripts/test-ui-listbox.py` uses MSVC in a Developer Shell or GCC. The header of `scripts/test-iqm-bounds.c` gives the GCC command for both renderer layouts. `python scripts/test-prefilter-probe.py` requires NumPy.
+
 ### In-game menus
 
-Press Esc and choose Teams to switch sides. In the team, equipment, evolution and construction lists, use the arrows or Page Up and Page Down to select a row. Enter confirms it. Tab moves between controls. At the Armoury, move between the available and equipped lists to see the details of the selected item. A double-click acts on one row.
+Press Esc and choose Teams to switch sides. In the team, equipment, evolution and construction lists, use the arrows or Page Up and Page Down to select a row. Enter confirms a visible selection. If you scroll it out of view, the first Enter brings it back. Tab moves between controls. At the Armoury, move between the available and equipped lists to see the details of the selected item. A double-click acts on one row. Stage and inventory changes update the available choices while the menu is open.
+
+Under HUD, **Damage Direction** (`cg_damageIndicator`) toggles the arc separately from the crosshair and hit markers. The top indicates a hit from ahead and the bottom a hit from behind. The arc follows the source direction as you turn and fades over 0.6 seconds.
 
 ## Playing with bots
 
@@ -99,7 +114,7 @@ Builders use the team's current build points, stage, equipment, placement checks
 
 Use team chat to direct combat bots. Type `bots defend` to guard your base, `bots attack` to push out or `bots auto` to resume automatic play. The equivalent console commands are `say_team bots defend` as a player and `say_team humans bots defend` on a dedicated server. Substitute `aliens` for the other side. Public chat and spectators cannot issue orders.
 
-Each team can change orders once every three seconds. Attack and defense orders last 30 seconds. A hit on the Reactor or Overmind overrides orders for 12 seconds after the last hit. In automatic play, teams with multiple live members regroup for the last six seconds of each 45-second cycle when the core is available. Builders keep their construction and repair role. Set `g_debugBots 1` on the server to log orders, strategy changes and kit repairs.
+Each team can change orders once every three seconds. Attack and defense orders last 30 seconds. A hit on the Reactor or Overmind overrides orders for 12 seconds after the last hit. If the core goes down, combat bots guard live spawns until the core returns or the recovery window ends (12 seconds plus the normal core build time). They resume the original order if it is still active. In automatic play, teams with multiple live members regroup for the last six seconds of each 45-second cycle when the core is available. Builders keep their construction and repair role. Set `g_debugBots 1` on the server to log orders, strategy changes and kit repairs.
 
 ## Flame animation
 
@@ -116,7 +131,8 @@ python scripts/generate-pbr-pack.py --map-pk3 gamedata/base/map-tremor-1.1.0.pk3
 GL2 accepts optional lighting files relative to `base/` or inside a PK3. The BSP can stay unchanged.
 
 - With `r_deluxeMapping 1`, supply one 8-bit RGB or RGBA PNG per ordinary BSP lightmap in the same row order. For Tremor use 128×128 images named `maps/tremor/dm_0000.png` through `dm_0025.png`. Encode world-space directions in RGB, with (128, 128, 255) pointing up. Embedded direction maps take priority. An incomplete set leaves the original lighting in place.
-- For HDR reflections enable `r_cubeMapping 1` and `r_hdr 1` before map load. A minimal `cubemaps/tremor/env.json` is `{"Cubemaps":[{"Name":"hall","Position":[12,30,40],"Radius":1000}]}`. Positions are in world units. Number the DDS files by array order starting at `cubemaps/tremor/000.dds`. Use a DX10 `R16G16B16A16_FLOAT` cube with six square faces (+X, −X, +Y, −Y, +Z, −Z), each with a full mip chain and base size matching `r_cubemapSize` (default 128). GL2 renders missing or rejected probes locally.
+- For HDR reflections enable `r_cubeMapping 1` and `r_hdr 1` before map load. A minimal `cubemaps/tremor/env.json` is `{"Cubemaps":[{"Name":"hall","Position":[12,30,40],"Radius":1000}]}`. Positions are in world units. Number the DDS files by array order starting at `cubemaps/tremor/000.dds`. Use a DX10 `R16G16B16A16_FLOAT` cube with six square faces (+X, −X, +Y, −Y, +Z, −Z), each with a full mip chain and base size matching `r_cubemapSize` (default 128). GL2 renders missing or rejected probes locally. Negative or nonfinite RGB values in any HDR mip invalidate the probe.
+- To generate the mip chain offline, run `python scripts/prefilter-probe.py input.npy 000.dds --samples 256` with NumPy. Supply a linear floating-point array shaped `(6, size, size, 3)` or `(6, size, size, 4)` in the face order above. Row zero corresponds to OpenGL t=0. Use a power of two from 2 to 2048 and RGB values from 0 to 65504. Alpha is ignored. The default orientation matches the engine lookup directions. Pass `--world` for incoming light indexed by world direction. The base mip preserves the input at half precision. GGX filtering increases roughness with each mip, and GL2 keeps trilinear filtering for these probes even with `r_textureMode GL_LINEAR`.
 
 ## Scope of this modernization phase
 

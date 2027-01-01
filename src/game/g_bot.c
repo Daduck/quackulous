@@ -140,13 +140,59 @@ void Bot_TeamOrder( team_t team, const char *message ) {
     G_Printf( "BotOrder: team=%ss order=%s\n", BG_TeamName( team ), botModes[order] );
 }
 
+// A spawn can need protection even while it is on cooldown or blocked.
+// The ordinary player spawn selector deliberately rejects both cases.
+static gentity_t *Bot_GuardSpawn( team_t team, const vec3_t origin ) {
+  buildable_t type = team == TEAM_ALIENS ? BA_A_SPAWN : BA_H_SPAWN;
+  gentity_t *spawn = NULL, *nearest = NULL;
+  const char *name = BG_Buildable( type )->entityName;
+
+  while ( ( spawn = G_Find( spawn, FOFS( classname ), name ) ) != NULL ) {
+    if ( spawn->s.eType != ET_BUILDABLE || !spawn->spawned || spawn->health <= 0 )
+      continue;
+    if ( !nearest || DistanceSquared( origin, spawn->r.currentOrigin ) <
+                     DistanceSquared( origin, nearest->r.currentOrigin ) )
+      nearest = spawn;
+  }
+  return nearest;
+}
+
+// Check active cores each frame during recovery, even when the combat bots
+// are dead. A subsequent loss must start a fresh defense window.
+static void Bot_CheckCoreRecovery( team_t team ) {
+  botTeamPlan_t *plan = &level.botPlans[team];
+  gentity_t *core;
+
+  if ( !plan->coreMissingSince )
+    return;
+  core = team == TEAM_ALIENS ? G_Overmind() : G_Reactor();
+  if ( !core )
+    return;
+  if ( g_debugBots.integer )
+    G_Printf( "BotCore: team=%ss restored=%s entity=%d after=%dms\n", BG_TeamName( team ),
+              BG_Buildable( core->s.modelindex )->name, core->s.number,
+              level.time - plan->coreMissingSince );
+  plan->coreMissingSince = 0;
+}
+
 // Only live combat bots call this. A hit on the core temporarily overrides
 // any assault. All teammates use the same clock to regroup before a push.
 static botTeamMode_t Bot_Strategy( team_t team, const gentity_t *core ) {
   botTeamPlan_t *plan = &level.botPlans[team];
   botTeamMode_t mode;
   qboolean alert = core && core->lastDamageTime > 0 && level.time - core->lastDamageTime < 12000;
+  qboolean lostCore = !core && !plan->coreMissingSince;
   int allies = team == TEAM_ALIENS ? level.numLiveAlienClients : level.numLiveHumanClients;
+
+  // A killing hit makes G_Reactor/G_Overmind return NULL immediately.
+  // Cover the spawns during recovery, allowing a full build cycle after
+  // the initial alarm. Do not deadlock teams that have no builder.
+  if ( !core ) {
+    buildable_t type = team == TEAM_ALIENS ? BA_A_OVERMIND : BA_H_REACTOR;
+    if ( lostCore )
+      plan->coreMissingSince = level.time;
+    alert = level.time - plan->coreMissingSince < 12000 + BG_Buildable( type )->buildTime;
+  }
 
   if ( level.time >= plan->orderExpires )
     plan->order = BOT_TEAM_AUTO;
@@ -161,8 +207,9 @@ static botTeamMode_t Bot_Strategy( team_t team, const gentity_t *core ) {
     mode = BOT_TEAM_ATTACK;
 
   if ( g_debugBots.integer && ( mode != plan->lastMode || plan->order != plan->lastOrder ||
-                                 alert != plan->lastAlert ) ) {
-    const char *reason = alert ? "core" : plan->order != BOT_TEAM_AUTO ? "order" : "auto";
+                                 alert != plan->lastAlert || lostCore ) ) {
+    const char *reason = alert ? ( core ? "core" : "missing" ) :
+                         plan->order != BOT_TEAM_AUTO ? "order" : "auto";
     G_Printf( "BotStrategy: team=%ss mode=%s reason=%s\n", BG_TeamName( team ), botModes[mode], reason );
     plan->lastMode = mode;
     plan->lastOrder = plan->order;
@@ -676,6 +723,23 @@ static qboolean Bot_AimRepair( gentity_t *ent, usercmd_t *cmd ) {
   return found;
 }
 
+// Count builders actually in play with the right tool when a rebuild is
+// attempted. Bots still waiting for a spawn cannot compete for this site.
+static int Bot_ActiveBuilders( buildable_t plan ) {
+  const buildableAttributes_t *buildable = BG_Buildable( plan );
+  int i, count = 0;
+  for ( i = 0; i < level.maxclients; i++ ) {
+    gentity_t *ent = &g_entities[i];
+    gclient_t *cl = ent->client;
+    if ( ent->inuse && ( ent->r.svFlags & SVF_BOT ) && cl && cl->pers.builderBot &&
+         cl->pers.connected == CON_CONNECTED && cl->pers.teamSelection == buildable->team &&
+         cl->sess.spectatorState == SPECTATOR_NOT && cl->ps.pm_type == PM_NORMAL &&
+         cl->ps.stats[STAT_HEALTH] > 0 && ( buildable->buildWeapon & ( 1 << cl->ps.weapon ) ) )
+      count++;
+  }
+  return count;
+}
+
 static void Bot_BuilderThink( gentity_t *ent, usercmd_t *cmd ) {
   gclient_t *client = ent->client;
   playerState_t *ps = &client->ps;
@@ -723,6 +787,9 @@ static void Bot_BuilderThink( gentity_t *ent, usercmd_t *cmd ) {
          plan == BA_H_SPAWN || plan == BA_H_REPEATER ||
          G_GetBuildPoints( origin, TEAM_HUMANS ) >= BG_Buildable( plan )->buildPoints +
                                                      BG_Buildable( BA_H_SPAWN )->buildPoints ) ) {
+    if ( g_debugBots.integer && ( plan == BA_A_OVERMIND || plan == BA_H_REACTOR ) )
+      G_Printf( "BotRebuild: %s objective=%s activeBuilders=%d\n", client->pers.netname,
+                BG_Buildable( plan )->name, Bot_ActiveBuilders( plan ) );
     ps->stats[STAT_BUILDABLE] = plan | SB_VALID_TOGGLEBIT;
     cmd->buttons |= BUTTON_ATTACK;
     client->buildTurns = 0;
@@ -789,7 +856,7 @@ void Bot_Think( gentity_t *ent ) {
   team_t team;
   vec3_t moveTarget, aimDir;
   qboolean hasMoveTarget = qfalse;
-  int clientNum;
+  int clientNum, previousGuardTarget;
 
   client = ent->client;
   if ( !client || client->pers.connected != CON_CONNECTED ) {
@@ -797,6 +864,8 @@ void Bot_Think( gentity_t *ent ) {
   }
 
   clientNum = (int)( ent - g_entities );
+  previousGuardTarget = client->guardTarget;
+  client->guardTarget = 0;
   team = client->pers.teamSelection;
 
   // Handle team assignment
@@ -874,12 +943,8 @@ void Bot_Think( gentity_t *ent ) {
 
   home = team == TEAM_ALIENS ? G_Overmind() : G_Reactor();
   strategy = Bot_Strategy( team, home );
-  if ( !home && strategy != BOT_TEAM_ATTACK ) {
-    // Defend the nearest usable spawn while the core is being rebuilt.
-    // Without one, the team still falls back to its own base waypoints.
-    vec3_t origin, angles;
-    home = G_SelectTremulousSpawnPoint( team, client->ps.origin, origin, angles );
-  }
+  if ( !home && strategy != BOT_TEAM_ATTACK )
+    home = Bot_GuardSpawn( team, client->ps.origin );
   target = Bot_FindTarget( ent, strategy, home, &targetDist, aimDir );
 
   // Determine state (scale flee threshold so 25 HP Dretches do not flee at full health)
@@ -996,9 +1061,20 @@ void Bot_Think( gentity_t *ent ) {
         trap_Trace( &tr, eye, NULL, NULL, center, ent->s.number, MASK_SOLID );
         if ( tr.fraction >= 1.0f || tr.entityNum == home->s.number ) {
           // Leave the spawn before holding position and scanning for threats.
-          hold = distance < 220.0f && level.time - client->respawnTime >= 800 &&
+          qboolean atSpawn = home->s.modelindex == BA_A_SPAWN || home->s.modelindex == BA_H_SPAWN;
+          hold = distance < 220.0f && ( !atSpawn || distance >= 96.0f ) &&
+                 level.time - client->respawnTime >= 800 &&
                  client->ps.groundEntityNum == ENTITYNUM_WORLD;
-          VectorCopy( home->r.currentOrigin, moveTarget );
+          if ( atSpawn && distance < 96.0f ) {
+            vec3_t away;
+            VectorSubtract( client->ps.origin, home->r.currentOrigin, away );
+            away[2] = 0;
+            if ( !VectorNormalize( away ) )
+              VectorSet( away, 1, 0, 0 );
+            VectorMA( client->ps.origin, 128.0f, away, moveTarget );
+          } else {
+            VectorCopy( home->r.currentOrigin, moveTarget );
+          }
           hasMoveTarget = qtrue;
         }
       }
@@ -1082,6 +1158,12 @@ void Bot_Think( gentity_t *ent ) {
     // Steer towards moveTarget
     if ( hold ) {
       vec3_t angles;
+      client->guardTarget = g_debugBots.integer ? home->s.number : 0;
+      if ( client->guardTarget && previousGuardTarget != client->guardTarget ) {
+        G_Printf( "BotGuard: %s team=%ss objective=%s distance=%d\n", client->pers.netname,
+                  BG_TeamName( team ), BG_Buildable( home->s.modelindex )->name,
+                  (int)Distance( client->ps.origin, home->r.currentOrigin ) );
+      }
       VectorSet( angles, 0.0f, client->ps.viewangles[YAW] + 2.0f, 0.0f );
       Bot_SetCmdAngles( &cmd, client, angles );
     } else if ( hasMoveTarget ) {
@@ -1140,6 +1222,9 @@ void G_CheckBotCount( void ) {
   int needed_bots = g_bot_count.integer;
   int free_slots = 0;
   int firstSlot;
+
+  Bot_CheckCoreRecovery( TEAM_ALIENS );
+  Bot_CheckCoreRecovery( TEAM_HUMANS );
 
   if ( level.time < level.nextBotAdjustment )
     return;

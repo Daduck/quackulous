@@ -42,6 +42,19 @@ static void CG_AddKillFeedEntry( const char *attackerName, int attackerTeam,
 
   switch( mod )
   {
+    case MOD_ABUILDER_CLAW:  wp = WP_ABUILD; break;
+    case MOD_SLOWBLOB:       wp = WP_ABUILD2; break;
+    case MOD_LEVEL0_BITE:    wp = WP_ALEVEL0; break;
+    case MOD_LEVEL1_CLAW:    wp = WP_ALEVEL1; break;
+    case MOD_LEVEL1_PCLOUD:  wp = WP_ALEVEL1_UPG; break;
+    case MOD_LEVEL2_CLAW:    wp = WP_ALEVEL2; break;
+    case MOD_LEVEL2_ZAP:     wp = WP_ALEVEL2_UPG; break;
+    case MOD_LEVEL3_CLAW:
+    case MOD_LEVEL3_POUNCE:  wp = WP_ALEVEL3; break;
+    case MOD_LEVEL3_BOUNCEBALL: wp = WP_ALEVEL3_UPG; break;
+    case MOD_LEVEL4_CLAW:
+    case MOD_LEVEL4_TRAMPLE:
+    case MOD_LEVEL4_CRUSH:   wp = WP_ALEVEL4; break;
     case MOD_BLASTER:        wp = WP_BLASTER; break;
     case MOD_MACHINEGUN:     wp = WP_MACHINEGUN; break;
     case MOD_CHAINGUN:       wp = WP_CHAINGUN; break;

@@ -607,6 +607,7 @@ typedef struct {
 	float		*jointMats;
 	float		*inverseBind;
 	iqmTransform_t	*poses;
+	iqmInfluenceBounds_t *influenceBounds;
 	float		*bounds;
 	char		*names;
 } iqmData_t;

@@ -221,3 +221,11 @@
 
 - GL2's four-unit world near plane cuts through the back of the human blaster. The depth range changes how depth is stored after clipping. It cannot recover clipped triangles. Use a near plane of at most one unit for first-person weapon draws, as in GL1, and restore the world projection on every transition and at the end of the pass.
 - To reproduce, start a local Transit devmap at 3440 x 1440 with `cg_fovBasis 1`, join humans, spawn with the rifle, then run `itemact blaster`. The bright spawn rings make the gap visible. Compare `r_znear 4` and `r_znear 1` without moving the weapon. The rear housing should remain solid at both values.
+
+### 2027-01-01 - Combat, recovery and renderer regression checks
+
+- The server encodes damage direction in 256 steps per turn. The vector points along the hit. Negate it once and project onto the current view axes for an attacker-relative HUD arc. A pitch/yaw pair of 255 means world damage. A fall may supply a vertical impulse for physics and still have no directional source.
+- In the UI, the same row number and list length can survive a change from one weapon to another. Check the command on that row before committing and invalidate a pending double-click when its command changes. Menu actions append console commands. Chain test scripts from the action to read the next snapshot after the server replies.
+- The old Overmind can occupy an entity slot well after its replacement is active. Refresh cached core pointers when health reaches zero. A spawn on cooldown still needs protection. Player spawn selection excludes it.
+- A rotating joint can carry vertices outside the union of its two frame boxes. Use the blended joint matrices on the bind-space influence boxes. With weights summing to S, bound (S*x, S*y, S*z, S) to include non-unit weight sums. Apply the entity axes before querying world fog.
+- GL2 maps roughness to explicit cubemap LOD. Non-mip minification filters can ignore that selection. Keep the HDR probe filter independent of the global texture mode and validate all six faces down to the last 1x1 level.

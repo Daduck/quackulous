@@ -1080,9 +1080,8 @@ typedef struct
   int           weaponAnimation;
   int           weaponAnimationTime;
 
-  // blend blobs
-  float         damageTime;
-  float         damageX, damageY, damageValue;
+  int           damageTime;
+  vec3_t        damageDirection;  // world direction to the source, zero for falls etc.
 
   // status bar head
   float         headYaw;
@@ -1184,6 +1183,7 @@ typedef struct
   qhandle_t   charsetShader;
   qhandle_t   whiteShader;
   qhandle_t   outlineShader;
+  qhandle_t   damageArcShader;
 
   qhandle_t   level2ZapTS;
   qhandle_t   mdriverTrailTS;
@@ -1531,6 +1531,7 @@ extern  vmCvar_t    cg_disableCommandDialogs;
 extern  vmCvar_t    cg_disableScannerPlane;
 extern  vmCvar_t    cg_tutorial;
 extern  vmCvar_t    cg_hitMarker;
+extern  vmCvar_t    cg_damageIndicator;
 extern  vmCvar_t    cg_drawKillFeed;
 extern  vmCvar_t    cg_drawMatchBar;
 

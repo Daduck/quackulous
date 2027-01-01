@@ -364,6 +364,7 @@
     }
 
 //////// HUD
+#define HUD_ROW_H 19
 
     itemDef
     {
@@ -373,7 +374,7 @@
       text "Show Clock:"
       cvar "cg_drawClock"
       cvarFloatList { "No" 0 "12 Hour" 1 "24 Hour" 2 }
-      rect CONTENT_X (CONTENT_Y+(0*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(0*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -394,7 +395,7 @@
       text "Show Crosshair:"
       cvar "cg_drawCrosshair"
       cvarFloatList { "Never" 0 "Ranged Weapons Only" 1 "Always" 2 }
-      rect CONTENT_X (CONTENT_Y+(1*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(1*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -415,7 +416,7 @@
       text "Crosshair Size:"
       cvar "cg_crosshairSize"
       cvarFloatList { "Normal" 1 "Small" 0.75 "Tiny" 0.5 "Huge" 1.25 }
-      rect CONTENT_X (CONTENT_Y+(2*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(2*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -435,7 +436,7 @@
       type ITEM_TYPE_YESNO
       text "Show Charge Bar:"
       cvar "cg_drawChargeBar"
-      rect CONTENT_X (CONTENT_Y+(3*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(3*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -455,7 +456,7 @@
       type ITEM_TYPE_YESNO
       text "Show Lag-o-meter:"
       cvar "cg_lagometer"
-      rect CONTENT_X (CONTENT_Y+(4*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(4*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -476,7 +477,7 @@
       text "Show Team Overlay:"
       cvar "cg_drawTeamOverlay"
       cvarFloatList { "Off" 0 "All Teammates" 1 "Support Teammates" 2 "Nearby Teammates" 3 }
-      rect CONTENT_X (CONTENT_Y+(5*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(5*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -497,7 +498,7 @@
       text "Sort Team Overlay:"
       cvar "cg_teamOverlaySortMode"
       cvarFloatList { "None" 0 "Score" 1 "Weapon/Class" 2 }
-      rect CONTENT_X (CONTENT_Y+(6*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(6*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -517,7 +518,7 @@
       type ITEM_TYPE_YESNO
       text "Show Gun:"
       cvar "cg_drawGun"
-      rect CONTENT_X (CONTENT_Y+(7*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(7*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -538,7 +539,7 @@
       text "Show Speed:"
       cvar "cg_drawspeed"
       cvarFloatList { "No" 0 "Text" 1 "Graph" 2 "Text + Graph" 3 "Text No-Z" 5 "Graph No-Z" 6 "Text + Graph No-Z" 7 }
-      rect CONTENT_X (CONTENT_Y+(8*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(8*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -558,7 +559,7 @@
       type ITEM_TYPE_YESNO
       text "Show FPS:"
       cvar "cg_drawFPS"
-      rect CONTENT_X (CONTENT_Y+(9*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(9*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -578,7 +579,7 @@
       type ITEM_TYPE_YESNO
       text "Show Timer:"
       cvar "cg_drawTimer"
-      rect CONTENT_X (CONTENT_Y+(10*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(10*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -598,7 +599,7 @@
       type ITEM_TYPE_YESNO
       text "Show Demo State:"
       cvar "cg_drawDemoState"
-      rect CONTENT_X (CONTENT_Y+(11*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(11*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -618,7 +619,7 @@
       type ITEM_TYPE_YESNO
       text "Hit Markers:"
       cvar "cg_hitMarker"
-      rect CONTENT_X (CONTENT_Y+(12*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(12*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -635,7 +636,7 @@
       type ITEM_TYPE_YESNO
       text "Kill Feed:"
       cvar "cg_drawKillFeed"
-      rect CONTENT_X (CONTENT_Y+(13*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(13*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF
@@ -652,7 +653,24 @@
       type ITEM_TYPE_YESNO
       text "Match Bar:"
       cvar "cg_drawMatchBar"
-      rect CONTENT_X (CONTENT_Y+(14*ELEM_H)) CONTENT_W ELEM_H
+      rect CONTENT_X (CONTENT_Y+(14*HUD_ROW_H)) CONTENT_W HUD_ROW_H
+      textalign ALIGN_RIGHT
+      textvalign VALIGN_CENTER
+      textalignx CONTENT_OFF
+      textscale .30
+      forecolor UI_LIGHT
+      visible MENU_FALSE
+      action { play "sound/misc/menu1.wav" }
+    }
+
+    itemDef
+    {
+      name hud
+      group optionsGrp
+      type ITEM_TYPE_YESNO
+      text "Damage Direction:"
+      cvar "cg_damageIndicator"
+      rect CONTENT_X (CONTENT_Y+(15*HUD_ROW_H)) CONTENT_W HUD_ROW_H
       textalign ALIGN_RIGHT
       textvalign VALIGN_CENTER
       textalignx CONTENT_OFF

@@ -39,8 +39,15 @@ smoke/spark
     }
   } finally { $bitmap.Dispose() }
 
-  '{"Cubemaps":[{"Name":"full","Position":[0,0,0]},{"Name":"fallback","Position":[512,0,0]}]}' |
-    Set-Content -LiteralPath (Join-Path $probeDir 'env.json') -Encoding ASCII
+  @'
+{"Cubemaps":[
+  {"Name":"full","Position":[0,0,0]},
+  {"Name":"truncated","Position":[512,0,0]},
+  {"Name":"negative","Position":[0,512,0]},
+  {"Name":"infinite","Position":[-512,0,0]},
+  {"Name":"nan","Position":[0,-512,0]}
+]}
+'@ | Set-Content -LiteralPath (Join-Path $probeDir 'env.json') -Encoding ASCII
 
   # DDS DX10, R16G16B16A16_FLOAT, one cube. Five mips per face from 16x16 to 1x1.
   $stream = [IO.MemoryStream]::new()
@@ -60,10 +67,25 @@ smoke/spark
         }
       }
     }
+    # Signed zero is valid radiance. Exercise the last 1x1 mip of face -Z.
+    $stream.Position = $stream.Length - 8
+    $writer.Write([uint16]0x8000)
     [IO.File]::WriteAllBytes((Join-Path $probeDir '000.dds'), $stream.ToArray())
     # One missing half float must reject the entire second probe.
     $stream.SetLength($stream.Length - 2)
     [IO.File]::WriteAllBytes((Join-Path $probeDir '001.dds'), $stream.ToArray())
+    # Restore the alpha, then corrupt a different channel in each full DDS.
+    $stream.Position = $stream.Length
+    $writer.Write([uint16]0x3C00)
+    $badSamples = @(0xBC00, 0x7C00, 0x7E00) # -1, +Inf, NaN
+    foreach ($channel in 0..2) {
+      $stream.Position = $stream.Length - 8 + 2 * $channel
+      $writer.Write([uint16]$badSamples[$channel])
+      $name = '{0:D3}.dds' -f ($channel + 2)
+      [IO.File]::WriteAllBytes((Join-Path $probeDir $name), $stream.ToArray())
+      $stream.Position -= 2
+      $writer.Write([uint16]0x2400)
+    }
   } finally {
     $writer.Dispose()
     $stream.Dispose()
